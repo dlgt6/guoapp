@@ -237,8 +237,25 @@ const englishTexts = <String, String>{
   '站源更新提醒偏好未能保存': 'Couldn\'t save the source update reminder preference',
   '本地视频不可用，请重新下载或选择在线播放。':
       'The local video is unavailable. Re-download it or play online.',
-  '顶部四分之一': 'Top quarter',
-  '顶部一半': 'Top half',
+  '颜色': 'Color',
+  '彩色': 'Colorful',
+  '渐变': 'Gradient',
+  '上部25%': 'Top 25%',
+  '上部30%': 'Top 30%',
+  '上部35%': 'Top 35%',
+  '上部40%': 'Top 40%',
+  '上部45%': 'Top 45%',
+  '上部50%': 'Top 50%',
+  '上部55%': 'Top 55%',
+  '上部60%': 'Top 60%',
+  '上部65%': 'Top 65%',
+  '上部70%': 'Top 70%',
+  '上部75%': 'Top 75%',
+  '上部80%': 'Top 80%',
+  '上部85%': 'Top 85%',
+  '上部90%': 'Top 90%',
+  '上部95%': 'Top 95%',
+  '上部100%': 'Top 100%',
   '10 秒': '10 s',
   '20 秒': '20 s',
   '30 秒': '30 s',
@@ -575,6 +592,15 @@ const englishTexts = <String, String>{
   '当前设备没有系统文件管理器，请使用「局域网传输安装」或「输入下载地址」':
       'This device has no system file manager. Use "Install over LAN" or "Enter download URL"',
   '安装包过大或无法读取': 'The package is too large or can\'t be read',
+  '选择本地源安装包': 'Choose a local source package',
+  '需要允许访问存储权限才能浏览本地文件':
+      'Storage permission is required to browse local files',
+  '选择备份文件': 'Choose backup file',
+  '上一级': 'Up one level',
+  '无法读取目录：{0}': 'Unable to read directory: {0}',
+  '没有找到 {0} 文件': 'No {0} files found',
+  '当前目录没有可导入的文件': 'No importable files in this folder',
+  '本地文件': 'Local file',
   '卸载 {0}？': 'Uninstall {0}?',
   '该站源的追剧、观看记录和已下载视频会保留，但在重新安装前不再显示，正在下载的集会暂停。':
       'This source\'s follows, watch history and downloaded videos are kept but hidden until it\'s reinstalled. Episodes being downloaded will be paused.',
@@ -1104,6 +1130,11 @@ const englishTexts = <String, String>{
       'Source content (including ads, links, QR codes and contact details) is provided by third parties. **Judge its authenticity yourself and never trust top-up, investment, gambling or side-job offers in it.** **The author is not responsible for any financial loss this causes.**',
   '观看记录、追剧和下载等数据只保存在本设备。开启「匿名使用统计」时，启动时发送随机编号、版本号和平台用于统计使用人数，可在设置 › 关于中关闭。':
       'Watch history, follows, downloads and other data are stored only on this device. With "Anonymous usage stats" on, a random ID, version and platform are sent on launch to count users; you can turn this off in Settings › About.',
+  '开源许可证': 'Open-source licenses',
+  '内置红果模块 · GNU GPL v3.0': 'Bundled Hongguo module · GNU GPL v3.0',
+  '无法读取许可证': 'Unable to read the license',
+  '内置红果模块\n来源：https://github.com/guoapp-modules/hongguo\n\n{0}':
+      'Bundled Hongguo module\nSource: https://github.com/guoapp-modules/hongguo\n\n{0}',
   '你应遵守所在地法律法规及各站点的服务条款，**不得将本应用用于违法或商业用途**；**因使用本应用产生的一切后果由你自行承担**。':
       'You must comply with local laws and each site\'s terms of service. **Do not use this app for illegal or commercial purposes.** **You bear all consequences of using this app.**',
   '本应用按「现状」提供，不对可用性、稳定性或适用性作任何保证，**作者不承担由此造成的任何直接或间接损失**。':

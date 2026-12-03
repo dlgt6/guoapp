@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 import 'dart:ui' show Size;
 
+import 'app_language.dart';
 import 'catalog_sort.dart';
+import 'desktop_player_bindings.dart';
 
 const playbackSpeeds = [.5, .75, 1.0, 1.1, 1.25, 1.5, 2.0, 3.0];
 const boostSpeeds = [1.5, 2.0, 2.5, 3.0, 4.0];
@@ -13,9 +15,11 @@ const danmakuColors = [
   0xFF8CF08C,
 ];
 
+enum AndroidPlayerEngine { exoplayer, mpv }
+
 enum DanmakuColorMode { normal, colorful, gradient }
 
-enum TelevisionDecoder { optimized, hardware, software }
+enum TelevisionDecoder { optimized, hardware, software, hardwareDirect }
 
 enum DanmakuCoverage {
   p25(.25, '上部25%'),
@@ -35,10 +39,11 @@ enum DanmakuCoverage {
   p95(.95, '上部95%'),
   p100(1, '上部100%');
 
-  const DanmakuCoverage(this.fraction, this.label);
+  const DanmakuCoverage(this.fraction, this._label);
 
   final double fraction;
-  final String label;
+  final String _label;
+  String get label => tr(_label);
 
   static DanmakuCoverage fromName(Object? name) {
     if (name is! String) return p50;
@@ -51,6 +56,19 @@ enum DanmakuCoverage {
   }
 }
 
+enum DanmakuMerge {
+  off(0, '关闭'),
+  ten(10, '10 秒'),
+  twenty(20, '20 秒'),
+  thirty(30, '30 秒');
+
+  const DanmakuMerge(this.seconds, this._label);
+
+  final int seconds;
+  final String _label;
+  String get label => tr(_label);
+}
+
 enum VideoFit {
   auto('自动'),
   stretch('拉伸'),
@@ -61,9 +79,10 @@ enum VideoFit {
   ratio4x3('4:3'),
   ratio16x9('16:9');
 
-  const VideoFit(this.label);
+  const VideoFit(this._label);
 
-  final String label;
+  final String _label;
+  String get label => tr(_label);
 
   Size size(Size box, Size video, double pixelRatio) {
     final aspect = video.width / video.height;
@@ -117,8 +136,10 @@ class PlaybackPreferences {
     this.danmakuShadow = 3,
     this.danmakuCoverage = DanmakuCoverage.p50,
     this.danmakuSpeed = 1,
+    this.danmakuMerge = DanmakuMerge.ten,
     this.danmakuWords = const [],
     this.preload = true,
+    this.androidEngine = AndroidPlayerEngine.exoplayer,
     this.televisionDecoder = TelevisionDecoder.optimized,
     this.preopen,
     this.doubleTapSeek = true,
@@ -130,8 +151,11 @@ class PlaybackPreferences {
     this.autoHideControls = true,
     this.hideSystemBars = true,
     this.portraitStyleForWide = false,
+    this.directPlay = false,
     this.autoPictureInPicture = false,
+    this.backgroundPlayback = false,
     this.videoFit = VideoFit.auto,
+    this.desktopBindings = const DesktopPlayerBindings(),
   });
 
   final double speed;
@@ -147,12 +171,14 @@ class PlaybackPreferences {
   final double danmakuShadow;
   final DanmakuCoverage danmakuCoverage;
   final double danmakuSpeed;
+  final DanmakuMerge danmakuMerge;
   final double boostSpeed;
 
   String get boostLabel =>
-      '${boostSpeed % 1 == 0 ? boostSpeed.toInt() : boostSpeed} 倍速';
+      tr('{0} 倍速', [boostSpeed % 1 == 0 ? boostSpeed.toInt() : boostSpeed]);
   final List<String> danmakuWords;
   final bool preload;
+  final AndroidPlayerEngine androidEngine;
   final TelevisionDecoder televisionDecoder;
   final bool? preopen;
   final bool doubleTapSeek;
@@ -164,8 +190,11 @@ class PlaybackPreferences {
   final bool autoHideControls;
   final bool hideSystemBars;
   final bool portraitStyleForWide;
+  final bool directPlay;
   final bool autoPictureInPicture;
+  final bool backgroundPlayback;
   final VideoFit videoFit;
+  final DesktopPlayerBindings desktopBindings;
 
   bool preopens({required bool television}) => preopen ?? !television;
 
@@ -183,9 +212,11 @@ class PlaybackPreferences {
     double? danmakuShadow,
     DanmakuCoverage? danmakuCoverage,
     double? danmakuSpeed,
+    DanmakuMerge? danmakuMerge,
     double? boostSpeed,
     List<String>? danmakuWords,
     bool? preload,
+    AndroidPlayerEngine? androidEngine,
     TelevisionDecoder? televisionDecoder,
     bool? preopen,
     bool? doubleTapSeek,
@@ -197,8 +228,11 @@ class PlaybackPreferences {
     bool? autoHideControls,
     bool? hideSystemBars,
     bool? portraitStyleForWide,
+    bool? directPlay,
     bool? autoPictureInPicture,
+    bool? backgroundPlayback,
     VideoFit? videoFit,
+    DesktopPlayerBindings? desktopBindings,
   }) => PlaybackPreferences(
     speed: speed ?? this.speed,
     quality: quality ?? this.quality,
@@ -213,9 +247,11 @@ class PlaybackPreferences {
     danmakuShadow: danmakuShadow ?? this.danmakuShadow,
     danmakuCoverage: danmakuCoverage ?? this.danmakuCoverage,
     danmakuSpeed: danmakuSpeed ?? this.danmakuSpeed,
+    danmakuMerge: danmakuMerge ?? this.danmakuMerge,
     boostSpeed: boostSpeed ?? this.boostSpeed,
     danmakuWords: danmakuWords ?? this.danmakuWords,
     preload: preload ?? this.preload,
+    androidEngine: androidEngine ?? this.androidEngine,
     televisionDecoder: televisionDecoder ?? this.televisionDecoder,
     preopen: preopen ?? this.preopen,
     doubleTapSeek: doubleTapSeek ?? this.doubleTapSeek,
@@ -227,8 +263,11 @@ class PlaybackPreferences {
     autoHideControls: autoHideControls ?? this.autoHideControls,
     hideSystemBars: hideSystemBars ?? this.hideSystemBars,
     portraitStyleForWide: portraitStyleForWide ?? this.portraitStyleForWide,
+    directPlay: directPlay ?? this.directPlay,
     autoPictureInPicture: autoPictureInPicture ?? this.autoPictureInPicture,
+    backgroundPlayback: backgroundPlayback ?? this.backgroundPlayback,
     videoFit: videoFit ?? this.videoFit,
+    desktopBindings: desktopBindings ?? this.desktopBindings,
   );
 
   Map<String, dynamic> toJson() => {
@@ -245,9 +284,12 @@ class PlaybackPreferences {
     'danmakuShadow': danmakuShadow,
     'danmakuCoverage': danmakuCoverage.name,
     'danmakuSpeed': danmakuSpeed,
+    'danmakuMerge': danmakuMerge.name,
     'boostSpeed': boostSpeed,
     'danmakuWords': danmakuWords,
     'preload': preload,
+    if (androidEngine != AndroidPlayerEngine.exoplayer)
+      'androidEngine': androidEngine.name,
     'televisionDecoder': televisionDecoder.name,
     if (preopen != null) 'preopen': preopen,
     'doubleTapSeek': doubleTapSeek,
@@ -259,8 +301,11 @@ class PlaybackPreferences {
     'autoHideControls': autoHideControls,
     'hideSystemBars': hideSystemBars,
     'portraitStyleForWide': portraitStyleForWide,
+    'directPlay': directPlay,
     'autoPictureInPicture': autoPictureInPicture,
+    'backgroundPlayback': backgroundPlayback,
     'videoFit': videoFit.name,
+    if (!desktopBindings.isDefault) 'desktopBindings': desktopBindings.toJson(),
   };
 
   factory PlaybackPreferences.fromJson(Map<String, dynamic> value) {
@@ -276,7 +321,7 @@ class PlaybackPreferences {
         DanmakuColorMode.values.asNameMap()[value['danmakuColorMode']] ??
         DanmakuColorMode.normal;
     if (!playbackSpeeds.contains(speed) || quality < 0 || quality > 4320) {
-      throw const FormatException('播放偏好无效');
+      throw FormatException(tr('播放偏好无效'));
     }
     return PlaybackPreferences(
       speed: speed,
@@ -307,8 +352,14 @@ class PlaybackPreferences {
         danmakuSpeedMin,
         danmakuSpeedMax,
       ),
+      danmakuMerge:
+          DanmakuMerge.values.asNameMap()[value['danmakuMerge']] ??
+          DanmakuMerge.ten,
       danmakuWords: normalizeDanmakuWords(value['danmakuWords']),
       preload: preload,
+      androidEngine:
+          AndroidPlayerEngine.values.asNameMap()[value['androidEngine']] ??
+          AndroidPlayerEngine.exoplayer,
       televisionDecoder:
           TelevisionDecoder.values.asNameMap()[value['televisionDecoder']] ??
           TelevisionDecoder.optimized,
@@ -322,8 +373,11 @@ class PlaybackPreferences {
       autoHideControls: value['autoHideControls'] as bool? ?? true,
       hideSystemBars: value['hideSystemBars'] as bool? ?? true,
       portraitStyleForWide: value['portraitStyleForWide'] as bool? ?? false,
+      directPlay: value['directPlay'] as bool? ?? false,
       autoPictureInPicture: value['autoPictureInPicture'] as bool? ?? false,
+      backgroundPlayback: value['backgroundPlayback'] as bool? ?? false,
       videoFit: VideoFit.values.asNameMap()[value['videoFit']] ?? VideoFit.auto,
+      desktopBindings: DesktopPlayerBindings.fromJson(value['desktopBindings']),
     );
   }
 }
