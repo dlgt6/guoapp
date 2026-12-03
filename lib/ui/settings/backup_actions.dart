@@ -9,6 +9,7 @@ import '../../app_language.dart';
 import '../../core_bridge.dart';
 import '../../local_store.dart';
 import '../app_scope.dart';
+import '../local_file_picker.dart';
 import '../users/password_dialog.dart';
 import '../widgets/focus_ring.dart';
 
@@ -43,10 +44,11 @@ Future<String?> exportBackupFile(BuildContext context, LocalStore store) async {
   return saved == null ? null : tr('备份已保存');
 }
 
-Future<String?> _pickBackup() async {
-  final file = await _runFilePicker(
-    () =>
-        FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['json']),
+Future<String?> _pickBackup(BuildContext context) async {
+  final file = await pickLocalFile(
+    context,
+    title: tr('选择备份文件'),
+    extensions: const ['json'],
   );
   if (file == null) return null;
   final size = await file.length();
@@ -60,7 +62,7 @@ Future<String?> restoreBackupFile(
   BuildContext context,
   LocalStore store,
 ) async {
-  final content = await _pickBackup();
+  final content = await _pickBackup(context);
   if (content == null || !context.mounted) return null;
   final data = store.validateBackup(content);
   if (!context.mounted) return null;
@@ -93,7 +95,7 @@ Future<String?> recoverBackupFile(
   BuildContext context,
   LocalStore store,
 ) async {
-  final content = await _pickBackup();
+  final content = await _pickBackup(context);
   if (content == null || !context.mounted) return null;
   store.validateBackup(content);
   final accepted = await _confirm(

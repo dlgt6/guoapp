@@ -753,6 +753,11 @@ class SettingsSection extends StatelessWidget {
             value: version.isEmpty ? tr('版本未知') : tr('版本 {0}', [version]),
           ),
           const _UpdateCheckTile(),
+          SettingsTile(
+            title: tr('开源许可证'),
+            subtitle: tr('内置红果模块 · GNU GPL v3.0'),
+            onTap: () => open(tr('开源许可证'), (_) => const _LicensePage()),
+          ),
           SwitchTile(
             title: tr('启动时检查更新'),
             subtitle: tr('应用或已安装站源有新版本时启动提示，可忽略指定版本'),
@@ -1021,5 +1026,43 @@ class _ProxyDialogState extends State<_ProxyDialog> {
         child: FilledButton(onPressed: _submit, child: Text(tr('保存'))),
       ),
     ],
+  );
+}
+
+class _LicensePage extends StatefulWidget {
+  const _LicensePage();
+
+  @override
+  State<_LicensePage> createState() => _LicensePageState();
+}
+
+class _LicensePageState extends State<_LicensePage> {
+  late final _license = rootBundle.loadString(
+    'assets/licenses/hongguo-LICENSE.txt',
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(tr('开源许可证'))),
+    body: FutureBuilder<String>(
+      future: _license,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text(tr('无法读取许可证')));
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: SelectableText(
+            tr('内置红果模块\n来源：https://github.com/guoapp-modules/hongguo\n\n{0}', [
+              snapshot.data!,
+            ]),
+            style: const TextStyle(fontFamily: 'monospace', height: 1.45),
+          ),
+        );
+      },
+    ),
   );
 }
