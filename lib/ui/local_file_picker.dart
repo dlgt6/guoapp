@@ -214,7 +214,7 @@ class _LocalFileBrowserPageState extends State<LocalFileBrowserPage> {
             children: [
               const Icon(Icons.folder_off_outlined, size: 40),
               const SizedBox(height: 12),
-              Text(tr('无法读取目录：{0}', ['$error']), textAlign: TextAlign.center),
+              Text(tr('无法读取目录：{0}', ['$_error']), textAlign: TextAlign.center),
               const SizedBox(height: 12),
               FocusRing(
                 radius: 20,
