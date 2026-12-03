@@ -305,8 +305,9 @@ void main() {
       final root = store.files.root;
 
       Directory('${root.path}.new').createSync();
-      File(path.join('${root.path}.new', 'users', 'default', 'history.json'))
-          .createSync(recursive: true);
+      File(
+        path.join('${root.path}.new', 'users', 'default', 'history.json'),
+      ).createSync(recursive: true);
       expect((await restartStore(store)).favorites.single.id, first.id);
       expect(Directory('${root.path}.new').existsSync(), isFalse);
 
@@ -437,6 +438,9 @@ void main() {
 
     test(
       'the admin source order sorts sources and survives a round trip',
+      skip: allSourcesEnabled
+          ? null
+          : 'ONLY_HONGGUO 只安装红果，无法验证多站源排序',
       () async {
         installSourceFixture();
         final store = await _open();
@@ -469,11 +473,13 @@ void main() {
 
     test('the backed up module list is offered once after a restore', () async {
       final store = await _open();
-      final backup = jsonDecode(
-        await store.exportBackup(
-          modules: const ['hongguo', '../x', 'hongguo', 'guipian'],
-        ),
-      ) as Map;
+      final backup =
+          jsonDecode(
+                await store.exportBackup(
+                  modules: const ['hongguo', '../x', 'hongguo', 'guipian'],
+                ),
+              )
+              as Map;
       expect(backup['modules'], ['hongguo', 'guipian']);
       expect(store.takeRestoredModules(), isEmpty);
 
