@@ -107,9 +107,8 @@ class _SourceAccountButtonState extends State<SourceAccountButton> {
       }
     } catch (failure) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$failure')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$failure')));
       }
     } finally {
       if (mounted && widget.source == source) setState(() => _busy = false);
@@ -363,9 +362,8 @@ class _SourceLoginDialogState extends State<_SourceLoginDialog> {
     if (opened) return;
     await Clipboard.setData(ClipboardData(text: url));
     if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(tr('无法打开浏览器，链接已复制'))));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(tr('无法打开浏览器，链接已复制'))));
     }
   }
 
@@ -395,9 +393,8 @@ class _SourceLoginDialogState extends State<_SourceLoginDialog> {
         if (config.hint.isNotEmpty)
           Text(
             config.hint,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: colors.onSurfaceVariant),
           ),
         for (var i = 0; i < _fields.length; i++)
           FormTextField(

@@ -574,43 +574,40 @@ void main() {
     },
   );
 
-  test(
-    'seamless queue player uses decrypted url and auto-transitions without reopen',
-    () async {
-      final repository = _PlaybackRepository();
-      final store = await openStore();
-      final platform = FakeSeamlessPlatform();
-      final player = FakePlayer()..platform = platform;
-      final session = PlaybackSession(
-        repository: repository,
-        store: store,
-        detail: dramaDetail(_show, count: 3),
-        player: player,
-        index: 0,
-      );
-      addTearDown(() async {
-        session.dispose();
-        await pumpEventQueue();
-      });
+  test('seamless queue player uses decrypted url and auto-transitions without reopen', () async {
+    final repository = _PlaybackRepository();
+    final store = await openStore();
+    final platform = FakeSeamlessPlatform();
+    final player = FakePlayer()..platform = platform;
+    final session = PlaybackSession(
+      repository: repository,
+      store: store,
+      detail: dramaDetail(_show, count: 3),
+      player: player,
+      index: 0,
+    );
+    addTearDown(() async {
+      session.dispose();
       await pumpEventQueue();
+    });
+    await pumpEventQueue();
 
-      expect(player.opened.single.uri, 'https://media.test/1.m3u8?decrypt=1');
+    expect(player.opened.single.uri, 'https://media.test/1.m3u8?decrypt=1');
 
-      await _settle(player);
-      expect(platform.queued, hasLength(1));
-      expect(platform.queued.single.url, 'https://media.test/2.m3u8?decrypt=1');
-      final tag = platform.queued.single.tag;
+    await _settle(player);
+    expect(platform.queued, hasLength(1));
+    expect(platform.queued.single.url, 'https://media.test/2.m3u8?decrypt=1');
+    final tag = platform.queued.single.tag;
 
-      platform.emitTransition(tag, auto: true);
-      await pumpEventQueue();
+    platform.emitTransition(tag, auto: true);
+    await pumpEventQueue();
 
-      expect(session.index, 1);
-      expect(session.ready, isTrue);
-      expect(player.opened, hasLength(1));
-      expect(repository.released, contains('session-1'));
-      expect(store.watched(_show.id)!.episode, 1);
-    },
-  );
+    expect(session.index, 1);
+    expect(session.ready, isTrue);
+    expect(player.opened, hasLength(1));
+    expect(repository.released, contains('session-1'));
+    expect(store.watched(_show.id)!.episode, 1);
+  });
 
   test(
     'seamless queue player falls back to the native player on failure',
@@ -718,99 +715,93 @@ void main() {
     },
   );
 
-  test(
-    'toggling background playback saves preference and keeps playing in background',
-    () async {
-      final repository = _PlaybackRepository();
-      final store = await openStore();
-      final player = FakePlayer();
-      final session = PlaybackSession(
-        repository: repository,
-        store: store,
-        detail: dramaDetail(_show, count: 2),
-        player: player,
-        index: 0,
-      );
-      addTearDown(() async {
-        session.dispose();
-        await pumpEventQueue();
-      });
+  test('toggling background playback saves preference and keeps playing in background', () async {
+    final repository = _PlaybackRepository();
+    final store = await openStore();
+    final player = FakePlayer();
+    final session = PlaybackSession(
+      repository: repository,
+      store: store,
+      detail: dramaDetail(_show, count: 2),
+      player: player,
+      index: 0,
+    );
+    addTearDown(() async {
+      session.dispose();
       await pumpEventQueue();
-      await _settle(player);
+    });
+    await pumpEventQueue();
+    await _settle(player);
 
-      var notifications = 0;
-      session.addListener(() => notifications++);
+    var notifications = 0;
+    session.addListener(() => notifications++);
 
-      expect(session.backgroundPlayback, isFalse);
-      await session.setBackgroundPlayback(true);
-      expect(session.backgroundPlayback, isTrue);
-      expect(store.playbackPreferences.backgroundPlayback, isTrue);
-      expect(notifications, greaterThan(0));
+    expect(session.backgroundPlayback, isFalse);
+    await session.setBackgroundPlayback(true);
+    expect(session.backgroundPlayback, isTrue);
+    expect(store.playbackPreferences.backgroundPlayback, isTrue);
+    expect(notifications, greaterThan(0));
 
-      session.setForeground(false);
-      expect(session.paused, isFalse);
-      expect(player.state.playing, isTrue);
+    session.setForeground(false);
+    expect(session.paused, isFalse);
+    expect(player.state.playing, isTrue);
 
-      session.setForeground(true);
-      await session.setBackgroundPlayback(false);
-      expect(session.backgroundPlayback, isFalse);
-      expect(store.playbackPreferences.backgroundPlayback, isFalse);
+    session.setForeground(true);
+    await session.setBackgroundPlayback(false);
+    expect(session.backgroundPlayback, isFalse);
+    expect(store.playbackPreferences.backgroundPlayback, isFalse);
 
-      session.setForeground(false);
-      expect(session.paused, isTrue);
-      expect(player.state.playing, isFalse);
-    },
-  );
+    session.setForeground(false);
+    expect(session.paused, isTrue);
+    expect(player.state.playing, isFalse);
+  });
 
-  test(
-    'audio detection clears when a video track, video params, episode switch, or engine fallback arrives',
-    () async {
-      final repository = _PlaybackRepository();
-      final store = await openStore();
-      final platform = FakeSeamlessPlatform();
-      final player = FakePlayer()..platform = platform;
-      final fallback = FakePlayer();
-      final session = PlaybackSession(
-        repository: repository,
-        store: store,
-        detail: dramaDetail(_show, count: 3),
-        player: player,
-        nativeFallback: () => fallback,
-        index: 0,
-      );
-      addTearDown(() async {
-        session.dispose();
-        await pumpEventQueue();
-      });
+  test('audio detection clears when a video track, video params, episode switch, or engine fallback arrives', () async {
+    final repository = _PlaybackRepository();
+    final store = await openStore();
+    final platform = FakeSeamlessPlatform();
+    final player = FakePlayer()..platform = platform;
+    final fallback = FakePlayer();
+    final session = PlaybackSession(
+      repository: repository,
+      store: store,
+      detail: dramaDetail(_show, count: 3),
+      player: player,
+      nativeFallback: () => fallback,
+      index: 0,
+    );
+    addTearDown(() async {
+      session.dispose();
       await pumpEventQueue();
+    });
+    await pumpEventQueue();
 
-      player.setTracks(hasAudio: true);
-      expect(session.audio, isTrue);
+    player.setTracks(hasAudio: true);
+    expect(session.audio, isTrue);
 
-      player.setTracks(hasVideo: true, hasAudio: true);
-      expect(session.audio, isFalse);
+    player.setTracks(hasVideo: true, hasAudio: true);
+    expect(session.audio, isFalse);
 
-      player.setTracks(hasAudio: true);
-      expect(session.audio, isTrue);
+    player.setTracks(hasAudio: true);
+    expect(session.audio, isTrue);
 
-      player.resize(1080, 1920);
-      expect(session.audio, isFalse);
+    player.resize(1080, 1920);
+    expect(session.audio, isFalse);
 
-      player.setTracks(hasAudio: true);
-      expect(session.audio, isTrue);
+    player.setTracks(hasAudio: true);
+    expect(session.audio, isTrue);
 
-      await session.play(1);
-      expect(session.audio, isFalse);
+    await session.play(1);
+    expect(session.audio, isFalse);
 
-      player.setTracks(hasAudio: true);
-      expect(session.audio, isTrue);
+    player.setTracks(hasAudio: true);
+    expect(session.audio, isTrue);
 
-      player.fail('UNSUPPORTED_VIDEO_TRACK: video/hevc');
-      await pumpEventQueue();
-      expect(session.player, same(fallback));
-      expect(session.audio, isFalse);
-    },
-  );
+    player.fail('UNSUPPORTED_VIDEO_TRACK: video/hevc');
+    await pumpEventQueue();
+    expect(session.player, same(fallback));
+    expect(session.audio, isFalse);
+  });
 
   test(
     'open exception on seamless queue player falls back and clears loading',
@@ -878,34 +869,31 @@ void main() {
     },
   );
 
-  test(
-    'unexpected position drop to near zero preserves resume position, saved progress, and relative seeks',
-    () async {
-      final repository = _PlaybackRepository();
-      final store = await openStore();
-      final (session, player) = await _open(repository, store);
+  test('unexpected position drop to near zero preserves resume position, saved progress, and relative seeks', () async {
+    final repository = _PlaybackRepository();
+    final store = await openStore();
+    final (session, player) = await _open(repository, store);
 
-      player.progress(_seconds(120), duration: _seconds(600));
-      await session.saveProgress();
-      expect(session.currentPosition, 120);
-      expect(store.watched(_show.id)!.position, 120);
+    player.progress(_seconds(120), duration: _seconds(600));
+    await session.saveProgress();
+    expect(session.currentPosition, 120);
+    expect(store.watched(_show.id)!.position, 120);
 
-      player.progress(_seconds(0.5), duration: _seconds(600));
-      await session.saveProgress();
-      expect(session.currentPosition, 120);
-      expect(store.watched(_show.id)!.position, 120);
+    player.progress(_seconds(0.5), duration: _seconds(600));
+    await session.saveProgress();
+    expect(session.currentPosition, 120);
+    expect(store.watched(_show.id)!.position, 120);
 
-      final target = session.seekBy(10);
-      await pumpEventQueue();
-      expect(target, _seconds(130));
-      expect(player.seeks.last, _seconds(130));
+    final target = session.seekBy(10);
+    await pumpEventQueue();
+    expect(target, _seconds(130));
+    expect(player.seeks.last, _seconds(130));
 
-      player.progress(_seconds(130), duration: _seconds(600));
-      expect(await session.seekTo(_seconds(5)), isTrue);
-      player.progress(_seconds(5), duration: _seconds(600));
-      await session.saveProgress();
-      expect(session.currentPosition, 5);
-      expect(store.watched(_show.id)!.position, 5);
-    },
-  );
+    player.progress(_seconds(130), duration: _seconds(600));
+    expect(await session.seekTo(_seconds(5)), isTrue);
+    player.progress(_seconds(5), duration: _seconds(600));
+    await session.saveProgress();
+    expect(session.currentPosition, 5);
+    expect(store.watched(_show.id)!.position, 5);
+  });
 }

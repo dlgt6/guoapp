@@ -31,9 +31,8 @@ Future<void> pickSource(BuildContext anchor, LocalStore store) async {
     await store.setSource(value);
   } catch (_) {
     if (!anchor.mounted) return;
-    ScaffoldMessenger.maybeOf(
-      anchor,
-    )?.showSnackBar(SnackBar(content: Text(tr('未能切换站源，请重试'))));
+    ScaffoldMessenger.maybeOf(anchor)
+        ?.showSnackBar(SnackBar(content: Text(tr('未能切换站源，请重试'))));
   }
 }
 

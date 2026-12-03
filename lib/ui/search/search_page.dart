@@ -206,9 +206,7 @@ class SearchPageState extends State<SearchPage> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      query.isEmpty
-                          ? tr('输入剧名拼音首字母，例如 BDZC')
-                          : query,
+                      query.isEmpty ? tr('输入剧名拼音首字母，例如 BDZC') : query,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleLarge?.copyWith(

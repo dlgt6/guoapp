@@ -53,13 +53,10 @@ void main() {
   });
 
   test('disabling explore banner hides resume and featured cards', () async {
-    final explore = await _open(
-      FakeRepository(),
-      (store) async {
-        await store.setExploreBanner(false);
-        await store.saveWatch(watching(drama('w'), episode: 4));
-      },
-    );
+    final explore = await _open(FakeRepository(), (store) async {
+      await store.setExploreBanner(false);
+      await store.saveWatch(watching(drama('w'), episode: 4));
+    });
     expect(explore.resume, isNull);
     expect(explore.featured, isNull);
     expect(_titles(explore), ['推荐剧一', '推荐剧二', '推荐剧三']);

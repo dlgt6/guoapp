@@ -135,7 +135,9 @@ void main() {
         download: false,
         browse: false,
       );
-      final child = store.profiles.firstWhere((profile) => profile.name == '孩子');
+      final child = store.profiles.firstWhere(
+        (profile) => profile.name == '孩子',
+      );
       expect(child.browse, isFalse);
       expect(store.canBrowse, isTrue);
 
@@ -177,11 +179,7 @@ void main() {
       expect(store.canManageOtherFollows, isTrue);
       expect(await store.profilesFollowing(hongguo.id), isEmpty);
 
-      await store.setFavoriteForProfile(
-        visitor.id,
-        hongguo,
-        following: true,
-      );
+      await store.setFavoriteForProfile(visitor.id, hongguo, following: true);
       expect(await store.profilesFollowing(hongguo.id), {visitor.id});
       expect(store.favorites, isEmpty);
 
@@ -194,17 +192,10 @@ void main() {
       expect(store.canManageOtherFollows, isFalse);
       expect(store.favorites.single.id, hongguo.id);
       expect(store.following(hongguo.id), isNotNull);
-      await expectLater(
-        store.profilesFollowing(hongguo.id),
-        throwsStateError,
-      );
+      await expectLater(store.profilesFollowing(hongguo.id), throwsStateError);
 
       await store.switchProfile('default', pin: 'abcdef12');
-      await store.setFavoriteForProfile(
-        visitor.id,
-        hongguo,
-        following: false,
-      );
+      await store.setFavoriteForProfile(visitor.id, hongguo, following: false);
       expect(await store.profilesFollowing(hongguo.id), isEmpty);
 
       await store.switchProfile(visitor.id);

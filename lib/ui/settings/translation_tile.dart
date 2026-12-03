@@ -36,9 +36,8 @@ class _TranslationTileState extends State<TranslationTile> {
       }
       await widget.store.setTranslateContent(true);
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(tr('翻译模型已就绪'))));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(tr('翻译模型已就绪'))));
       }
     } finally {
       _enabling = false;

@@ -285,9 +285,8 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
       await change();
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(tr('播放偏好未能保存，请重试'))));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(tr('播放偏好未能保存，请重试'))));
     }
   }
 
@@ -902,8 +901,9 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
         if (!focusable) return bar;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapUp: (details) =>
-              _commitPointerSeek(_seekFraction(details.localPosition.dx, width)),
+          onTapUp: (details) => _commitPointerSeek(
+            _seekFraction(details.localPosition.dx, width),
+          ),
           onHorizontalDragStart: (details) =>
               _previewSeekAt(details.localPosition.dx, width),
           onHorizontalDragUpdate: (details) =>
@@ -932,7 +932,11 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
               ? Semantics(
                   label: tr('播放进度'),
                   value: formatClock(position),
-                  child: Focus(focusNode: _bar, canRequestFocus: !_episodesOpen, child: track),
+                  child: Focus(
+                    focusNode: _bar,
+                    canRequestFocus: !_episodesOpen,
+                    child: track,
+                  ),
                 )
               : track,
         ),

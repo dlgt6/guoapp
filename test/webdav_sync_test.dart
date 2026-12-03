@@ -84,7 +84,8 @@ class _FakeWebDavServer {
           await request.response.close();
           return;
         }
-        if (request.headers.value(HttpHeaders.ifNoneMatchHeader) == entry.etag) {
+        if (request.headers.value(HttpHeaders.ifNoneMatchHeader) ==
+            entry.etag) {
           request.response
             ..statusCode = HttpStatus.notModified
             ..headers.set(HttpHeaders.etagHeader, entry.etag);
