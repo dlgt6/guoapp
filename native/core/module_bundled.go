@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -130,24 +129,56 @@ func (d *Downloader) markBundledRemoved(id string, removed bool) error {
 	return os.WriteFile(filepath.Join(d.moduleRoot(), bundledRemovedFile), raw, 0o600)
 }
 
-func newerModuleVersion(candidate, current string) bool {
-	parse := func(version string) []int {
-		parts := strings.Split(version, ".")
-		if len(parts) != 3 {
-			return nil
-		}
-		numbers := make([]int, 3)
-		for index, part := range parts {
-			number, err := strconv.Atoi(part)
-			if err != nil || number < 0 {
-				return nil
-			}
-			numbers[index] = number
-		}
-		return numbers
+func parseModuleVersion(version string) ([]int, bool) {
+	if version == "" {
+		return nil, false
 	}
-	next, installed := parse(candidate), parse(current)
-	return next != nil && installed != nil && slices.Compare(next, installed) > 0
+	parts := strings.Split(version, ".")
+	numbers := make([]int, 0, len(parts))
+	for _, part := range parts {
+		if part == "" {
+			return nil, false
+		}
+		for _, char := range part {
+			if char < '0' || char > '9' {
+				return nil, false
+			}
+		}
+		number, err := strconv.Atoi(part)
+		if err != nil {
+			return nil, false
+		}
+		numbers = append(numbers, number)
+	}
+	return numbers, true
+}
+
+func newerModuleVersion(candidate, current string) bool {
+	next, nextOK := parseModuleVersion(candidate)
+	if !nextOK {
+		return false
+	}
+	installed, installedOK := parseModuleVersion(current)
+	if !installedOK {
+		return candidate != current
+	}
+	length := len(next)
+	if len(installed) > length {
+		length = len(installed)
+	}
+	for index := 0; index < length; index++ {
+		var nextPart, installedPart int
+		if index < len(next) {
+			nextPart = next[index]
+		}
+		if index < len(installed) {
+			installedPart = installed[index]
+		}
+		if nextPart != installedPart {
+			return nextPart > installedPart
+		}
+	}
+	return false
 }
 
 func bundledIndexEntries() []moduleIndexEntry {

@@ -116,9 +116,12 @@ func TestNewerModuleVersion(t *testing.T) {
 	}{
 		{"1.0.1", "1.0.0", true},
 		{"1.10.0", "1.9.9", true},
+		{"1.0.8", "1.0.7", true},
+		{"1.0", "1.0.0", false},
+		{"1.0.0.1", "1.0", true},
 		{"1.0.0", "1.0.0", false},
 		{"1.0.0", "1.0.1", false},
-		{"1.0.0", "dev", false},
+		{"1.0.0", "dev", true},
 		{"latest", "1.0.0", false},
 	}
 	for _, item := range cases {
