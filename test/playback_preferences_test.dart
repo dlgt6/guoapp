@@ -12,25 +12,37 @@ void main() {
     expect(preferences.speed, 1.5);
     expect(preferences.quality, 720);
     expect(preferences.danmakuScale, 1);
+    expect(preferences.danmakuColorMode, DanmakuColorMode.normal);
     expect(preferences.danmakuOpacity, 1);
     expect(preferences.danmakuBold, isTrue);
     expect(preferences.danmakuStroke, 0);
     expect(preferences.danmakuShadow, 3);
-    expect(preferences.danmakuCoverage, DanmakuCoverage.half);
+    expect(preferences.danmakuCoverage, DanmakuCoverage.p50);
     expect(preferences.danmakuSpeed, 1);
     expect(preferences.danmakuMerge, DanmakuMerge.ten);
     expect(preferences.danmakuWords, isEmpty);
+  });
+
+  test('legacy danmaku coverage names map to the new steps', () {
+    DanmakuCoverage coverage(String name) =>
+        PlaybackPreferences.fromJson({'speed': 1, 'danmakuCoverage': name})
+            .danmakuCoverage;
+    expect(coverage('quarter'), DanmakuCoverage.p25);
+    expect(coverage('half'), DanmakuCoverage.p50);
+    expect(coverage('full'), DanmakuCoverage.p100);
+    expect(coverage('p75'), DanmakuCoverage.p75);
   });
 
   test('danmaku values round trip through json', () {
     const preferences = PlaybackPreferences(
       danmakuScale: 1.4,
       danmakuColor: 0xFFFFE066,
+      danmakuColorMode: DanmakuColorMode.gradient,
       danmakuOpacity: .6,
       danmakuBold: false,
       danmakuStroke: 2,
       danmakuShadow: 6,
-      danmakuCoverage: DanmakuCoverage.full,
+      danmakuCoverage: DanmakuCoverage.p100,
       danmakuSpeed: 1.5,
       danmakuMerge: DanmakuMerge.thirty,
       danmakuWords: ['剧透', '广告'],
@@ -38,7 +50,8 @@ void main() {
     final restored = PlaybackPreferences.fromJson(preferences.toJson());
     expect(restored.toJson(), preferences.toJson());
     expect(restored.danmakuColor, 0xFFFFE066);
-    expect(restored.danmakuCoverage, DanmakuCoverage.full);
+    expect(restored.danmakuColorMode, DanmakuColorMode.gradient);
+    expect(restored.danmakuCoverage, DanmakuCoverage.p100);
     expect(restored.danmakuMerge, DanmakuMerge.thirty);
     expect(restored.danmakuWords, ['剧透', '广告']);
   });
@@ -53,15 +66,17 @@ void main() {
       'danmakuCoverage': 'unknown',
       'danmakuMerge': 'weekly',
       'danmakuColor': 0xFF123456,
+      'danmakuColorMode': 'unknown',
     });
     expect(preferences.danmakuScale, danmakuScaleMax);
     expect(preferences.danmakuOpacity, .1);
     expect(preferences.danmakuStroke, danmakuStrokeMin);
     expect(preferences.danmakuShadow, danmakuShadowMax);
     expect(preferences.danmakuSpeed, danmakuSpeedMax);
-    expect(preferences.danmakuCoverage, DanmakuCoverage.half);
+    expect(preferences.danmakuCoverage, DanmakuCoverage.p50);
     expect(preferences.danmakuMerge, DanmakuMerge.ten);
     expect(preferences.danmakuColor, 0xFFFFFFFF);
+    expect(preferences.danmakuColorMode, DanmakuColorMode.normal);
   });
 
   test('blocked words are trimmed, deduplicated and capped', () {
