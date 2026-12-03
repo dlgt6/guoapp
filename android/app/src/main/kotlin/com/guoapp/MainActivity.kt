@@ -55,6 +55,7 @@ private const val SURFACE_RESIZE_REDRAW_WAIT_MS = 100L
 private const val ORIENTATION_SETTLE_MS = 800L
 private const val CREATE_DOCUMENT_REQUEST = 7301
 private const val STORAGE_PERMISSION_REQUEST = 7302
+private const val STORAGE_READ_PERMISSION_REQUEST = 7303
 private const val PICTURE_IN_PICTURE_ACTION = "com.guoapp.PICTURE_IN_PICTURE_ACTION"
 
 private const val LARGE_CANVAS_DP = 1000f
@@ -74,6 +75,7 @@ class MainActivity : FlutterActivity() {
     private var pictureInPictureReceiver: BroadcastReceiver? = null
     private var documentResult: MethodChannel.Result? = null
     private var permissionResult: MethodChannel.Result? = null
+    private var storageReadResult: MethodChannel.Result? = null
     private var textInput: TextInputBridge? = null
     private var mediaControls: MediaControls? = null
     private var exoPlayer: ExoPlayerBridge? = null
@@ -583,6 +585,22 @@ class MainActivity : FlutterActivity() {
                                 )
                             }
                         }
+                        "requestStorageRead" -> {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                result.error("unsupported_storage", "当前系统不支持直接浏览共享存储", null)
+                            } else if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                                PackageManager.PERMISSION_GRANTED) {
+                                result.success(true)
+                            } else if (storageReadResult != null) {
+                                result.error("permission_pending", "正在申请存储权限", null)
+                            } else {
+                                storageReadResult = result
+                                requestPermissions(
+                                    arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE),
+                                    STORAGE_READ_PERMISSION_REQUEST
+                                )
+                            }
+                        }
                         "exportVideo" -> {
                             val source = call.argument<String>("source")
                             val folder = call.argument<String>("folder")
@@ -653,6 +671,12 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == STORAGE_READ_PERMISSION_REQUEST) {
+            val result = storageReadResult ?: return
+            storageReadResult = null
+            result.success(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+            return
+        }
         if (requestCode != STORAGE_PERMISSION_REQUEST) return
         val result = permissionResult ?: return
         permissionResult = null
