@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
@@ -14,6 +13,7 @@ import '../../models.dart';
 import '../../source_account.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
+import '../local_file_picker.dart';
 import '../settings/settings_rows.dart';
 import 'lan_transfer_dialog.dart';
 import 'module_install.dart';
@@ -214,25 +214,18 @@ class _ModulesPageState extends State<ModulesPage>
   }
 
   Future<void> _installFile() => _run(() async {
-    final PlatformFile? file;
-    try {
-      file = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['zip'],
-      );
-    } on PlatformException catch (error) {
-      if (error.code == 'explorer_not_found') {
-        throw AppFailure(tr('当前设备没有系统文件管理器，请使用「局域网传输安装」或「输入下载地址」'));
-      }
-      rethrow;
-    }
+    final file = await pickLocalFile(
+      context,
+      title: tr('选择本地源安装包'),
+      extensions: const ['zip'],
+    );
     if (file == null) return;
+    final size = await file.length();
+    if (size == null || size > 8 * 1024 * 1024) {
+      throw AppFailure(tr('安装包过大或无法读取'));
+    }
     var location = file.path;
     if (location == null) {
-      final size = await file.length();
-      if (size == null || size > 8 * 1024 * 1024) {
-        throw AppFailure(tr('安装包过大或无法读取'));
-      }
       location = path.join(
         (await getApplicationCacheDirectory()).path,
         'module-picked.zip',
