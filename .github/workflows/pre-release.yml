@@ -119,12 +119,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-      - &checkout-hongguo
-        uses: actions/checkout@v4
-        with:
-          repository: guoapp-modules/hongguo
-          ssh-key: ${{ secrets.HONGGUO_DEPLOY_KEY }}
-          path: bundled-modules/hongguo
       - &setup-python
         uses: actions/setup-python@v5
         with:
@@ -214,7 +208,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-      - *checkout-hongguo
       - *setup-go
       - *setup-python
       - *setup-flutter
@@ -252,7 +245,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-      - *checkout-hongguo
       - *setup-python
       - *setup-go
       - *setup-flutter
@@ -292,7 +284,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-      - *checkout-hongguo
       - *setup-python
       - *setup-go
       - *setup-flutter
@@ -332,7 +323,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-      - *checkout-hongguo
       - *setup-python
       - *setup-go
       - *setup-flutter
