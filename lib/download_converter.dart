@@ -26,10 +26,8 @@ class DownloadConverter extends ChangeNotifier {
   final MediaExecutor executor;
   AppLifecycleListener? _lifecycle;
   final _skipped = <String>{};
-  final _danmakuQueue = <({DownloadJob job, int durationMs})>[];
   String? _current;
   double? _progress;
-  bool _cachingDanmaku = false;
   bool _cancelled = false, _suspended = false, _disposed = false;
 
   double? progressOf(String id) => id == _current ? _progress : null;
@@ -86,7 +84,6 @@ class DownloadConverter extends ChangeNotifier {
     _cancelled = false;
     notifyListeners();
     var result = 'cancel';
-    var durationMs = 0;
     try {
       final DownloadConversion work;
       try {
@@ -107,14 +104,7 @@ class DownloadConverter extends ChangeNotifier {
           if (!_disposed) notifyListeners();
         },
       );
-      final outputProbe = await executor.probe(work.output);
-      verifyMediaDuration(outputProbe, duration);
-      final resolvedDuration = outputProbe.duration > 0
-          ? outputProbe.duration
-          : duration;
-      if (resolvedDuration.isFinite && resolvedDuration > 0) {
-        durationMs = (resolvedDuration * 1000).round();
-      }
+      verifyMediaDuration(await executor.probe(work.output), duration);
       result = 'done';
     } catch (error) {
       if (_cancelled) {
@@ -126,11 +116,7 @@ class DownloadConverter extends ChangeNotifier {
       }
     } finally {
       try {
-        await repository.finishConversion(
-          job.id,
-          result,
-          durationMs: durationMs,
-        );
+        await repository.finishConversion(job.id, result);
       } catch (_) {}
       _current = null;
       _progress = null;
@@ -140,51 +126,7 @@ class DownloadConverter extends ChangeNotifier {
         _sync();
       }
     }
-    if (result == 'done') {
-      final autoDeletes =
-          Platform.isAndroid &&
-          downloads.store.autoExport &&
-          downloads.store.deleteAfterAutoExport;
-      if (!autoDeletes &&
-          downloads.store.downloadPreferences.downloadDanmaku &&
-          SourceSite.byId(job.drama.source).danmaku) {
-        _enqueueDanmakuCache(job, durationMs);
-      }
-      await _export(job);
-    }
-  }
-
-  void _enqueueDanmakuCache(DownloadJob job, int durationMs) {
-    if (_disposed ||
-        _danmakuQueue.any((entry) => entry.job.id == job.id)) {
-      return;
-    }
-    _danmakuQueue.add((job: job, durationMs: durationMs));
-    if (!_cachingDanmaku) unawaited(_drainDanmakuQueue());
-  }
-
-  Future<void> _drainDanmakuQueue() async {
-    _cachingDanmaku = true;
-    var updated = false;
-    try {
-      while (!_disposed && _danmakuQueue.isNotEmpty) {
-        final entry = _danmakuQueue.removeAt(0);
-        try {
-          await repository.cacheDownloadDanmaku(
-            entry.job.id,
-            durationMs: entry.durationMs,
-          );
-          updated = true;
-        } catch (error) {
-          DiaryService.add(
-            '[下载] ${entry.job.drama.title} 第 ${entry.job.episode.number} 集弹幕缓存失败：$error',
-          );
-        }
-      }
-    } finally {
-      _cachingDanmaku = false;
-    }
-    if (updated && !_disposed) await downloads.refresh();
+    if (result == 'done') await _export(job);
   }
 
   Future<void> _export(DownloadJob job) async {
@@ -230,7 +172,6 @@ class DownloadConverter extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _danmakuQueue.clear();
     downloads.removeListener(_sync);
     _lifecycle?.dispose();
     _cancel();

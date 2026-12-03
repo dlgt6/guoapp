@@ -1,7 +1,5 @@
 import 'dart:convert';
 
-import 'app_language.dart';
-
 const hongguoSourceId = 'hongguo';
 
 bool validSourceId(String id) => RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(id);
@@ -22,7 +20,6 @@ class SourceSite {
     this.devices = false,
     this.account = false,
     this.metadata = false,
-    this.seasons = false,
     this.adult = false,
     this.vipPrompt = true,
   });
@@ -41,7 +38,6 @@ class SourceSite {
     devices: json['devices'] == true,
     account: json['account'] == true,
     metadata: json['metadata'] == true,
-    seasons: json['seasons'] == true,
     adult: json['adult'] == true,
     vipPrompt: json['vipPrompt'] != false,
   );
@@ -59,7 +55,6 @@ class SourceSite {
   final bool devices;
   final bool account;
   final bool metadata;
-  final bool seasons;
   final bool adult;
   final bool vipPrompt;
   bool get onlineSearch => pagedSearch;
@@ -67,30 +62,11 @@ class SourceSite {
   String get groupName => groupLabel.isEmpty ? name : groupLabel;
   String get entryName => entryLabel.isEmpty ? name : entryLabel;
 
-  static List<SourceSite> _installed = const [];
-  static List<String> _order = const [];
   static List<SourceSite> _all = const [];
   static List<SourceSite> _available = const [];
 
   static void install(Iterable<SourceSite> sites) {
-    _installed = List.unmodifiable(sites.where((site) => site.id.isNotEmpty));
-    _arrange();
-  }
-
-  static void arrange(Iterable<String> order) {
-    _order = List.unmodifiable(order);
-    _arrange();
-  }
-
-  static void _arrange() {
-    int rank(SourceSite site) {
-      final index = _order.indexOf(site.id);
-      return index < 0 ? _order.length + _installed.indexOf(site) : index;
-    }
-
-    _all = List.unmodifiable(
-      [..._installed]..sort((a, b) => rank(a).compareTo(rank(b))),
-    );
+    _all = List.unmodifiable(sites.where((site) => site.id.isNotEmpty));
     _available = List.unmodifiable(_all.where((site) => site.available));
   }
 
@@ -177,9 +153,9 @@ class Drama {
   final String releaseStatus;
   final String badge;
   String get releaseLabel => switch (releaseStatus) {
-    'finished' || 'completed' => tr('已完结'),
-    'ongoing' => tr('连载中'),
-    _ => tr('状态未知'),
+    'finished' || 'completed' => '已完结',
+    'ongoing' => '连载中',
+    _ => '状态未知',
   };
 
   factory Drama.fromJson(Map<String, dynamic> json) => Drama(
@@ -245,9 +221,7 @@ class Drama {
       sourceId: fresh.sourceId.isEmpty ? sourceId : fresh.sourceId,
       title: fresh.title.isEmpty || fresh.title == '短剧' ? title : fresh.title,
       description: fresh.description.isEmpty ? description : fresh.description,
-      cover: fresh.cover.isEmpty || _sameImage(cover, fresh.cover)
-          ? cover
-          : fresh.cover,
+      cover: fresh.cover.isEmpty ? cover : fresh.cover,
       episodes: fresh.episodes > 0 ? fresh.episodes : episodes,
       category:
           fresh.category.isEmpty ||
@@ -271,50 +245,22 @@ class Drama {
   }
 }
 
-bool _sameImage(String a, String b) {
-  if (a.isEmpty) return false;
-  final left = Uri.tryParse(a);
-  final right = Uri.tryParse(b);
-  return left != null &&
-      right != null &&
-      left.hasAuthority &&
-      left.host == right.host &&
-      left.path == right.path;
-}
-
 class Episode {
   Episode(this.raw, int fallback)
     : id = raw['id'] as String? ?? '',
-      title = raw['title'] as String? ?? tr('第{0}集', [fallback]),
+      title = raw['title'] as String? ?? '第$fallback集',
       number = intValue(raw['currentEpisode']) > 0
           ? intValue(raw['currentEpisode'])
           : fallback,
       vip = raw['vip'] == true,
-      vertical = raw['vertical'] as bool?,
-      audio = raw['mediaType'] == 'audio';
+      vertical = raw['vertical'] as bool?;
   final Map<String, dynamic> raw;
   final String id;
   final String title;
   final int number;
   final bool vip;
   final bool? vertical;
-  final bool audio;
-
-  static final _numbered = RegExp(
-    r'^(第|ep\.?|e)?\s*\d+\s*[集章话話回期节節]?$',
-    caseSensitive: false,
-  );
-
-  bool get named {
-    final text = title.trim();
-    return text.isNotEmpty && !_numbered.hasMatch(text);
-  }
-
-  String get label => named ? title.trim() : tr('第 {0} 集', [number]);
 }
-
-bool episodesNamed(List<Episode> episodes) =>
-    episodes.where((episode) => episode.named).length * 2 > episodes.length;
 
 class DramaDetail {
   DramaDetail(
@@ -351,7 +297,7 @@ class DramaSeason {
   final int number;
   final Drama drama;
 
-  String get label => tr('第{0}季', [number]);
+  String get label => '第$number季';
 
   bool get upcoming {
     final date = DateTime.tryParse(drama.onlineDate);
@@ -365,7 +311,7 @@ class DramaSeason {
     if (date == null) return null;
     String two(int value) => value.toString().padLeft(2, '0');
     final day = '${two(date.month)}-${two(date.day)}';
-    return upcoming ? tr('{0} 待上线', [day]) : tr('{0} 上线', [day]);
+    return upcoming ? '$day 待上线' : '$day 上线';
   }
 
   factory DramaSeason.fromJson(Map<String, dynamic> json) => DramaSeason(
@@ -402,14 +348,12 @@ class CatalogPage {
 class PlaybackPlan {
   const PlaybackPlan({
     required this.url,
-    this.decryptedUrl = '',
     this.headers = const {},
     this.decryptionKey = '',
     this.quality = 0,
     this.qualities = const [],
     this.session = '',
     this.danmakuId = '',
-    this.danmakuLocal = false,
     this.prefetchedBytes = 0,
     this.expiresAt = 0,
     this.routeIndex = 0,
@@ -417,24 +361,20 @@ class PlaybackPlan {
     this.local = false,
   });
   final String url;
-  final String decryptedUrl;
   final Map<String, String> headers;
   final String decryptionKey;
   final int quality;
   final List<int> qualities;
   final String session;
   final String danmakuId;
-  final bool danmakuLocal;
   final int prefetchedBytes;
   final int expiresAt;
   final int routeIndex;
   final int routeCount;
   final bool local;
   bool get hasAlternative => session.isNotEmpty && routeIndex + 1 < routeCount;
-  String get decryptedOrRawUrl => decryptedUrl.isNotEmpty ? decryptedUrl : url;
   factory PlaybackPlan.fromJson(Map<String, dynamic> json) => PlaybackPlan(
     url: json['url'] as String? ?? '',
-    decryptedUrl: json['decryptedUrl'] as String? ?? '',
     local: json['local'] == true,
     headers: (json['headers'] as Map? ?? {}).map(
       (key, value) => MapEntry(key.toString(), value.toString()),
@@ -445,7 +385,6 @@ class PlaybackPlan {
       ..sort((a, b) => b.compareTo(a)),
     session: json['session'] as String? ?? '',
     danmakuId: json['danmakuId'] as String? ?? '',
-    danmakuLocal: json['danmakuLocal'] == true,
     prefetchedBytes: intValue(json['prefetchedBytes']),
     expiresAt: intValue(json['expiresAt']),
     routeIndex: intValue(json['routeIndex']),
@@ -501,16 +440,10 @@ class DownloadJob {
     this.created = 0,
     this.revision = 0,
     this.archived = false,
-    this.durationMs = 0,
-    this.danmakuCached = false,
-    this.danmakuCount = 0,
   });
   final int created;
   final int revision;
   final bool archived;
-  final int durationMs;
-  final bool danmakuCached;
-  final int danmakuCount;
   final String id;
   final Drama drama;
   final Episode episode;
@@ -526,14 +459,14 @@ class DownloadJob {
   bool get resumable => state == 'paused' || state == 'failed';
   bool get converting => state == 'converting';
   String get stateLabel => switch (state) {
-    'queued' => tr('等待下载'),
-    'downloading' => tr('正在下载'),
-    'converting' => tr('正在处理'),
-    'paused' => tr('已暂停'),
-    'failed' => tr('下载失败'),
-    'completed' => tr('已下载'),
-    'removing' => tr('正在取消'),
-    _ => tr('等待更新'),
+    'queued' => '等待下载',
+    'downloading' => '正在下载',
+    'converting' => '正在处理',
+    'paused' => '已暂停',
+    'failed' => '下载失败',
+    'completed' => '已下载',
+    'removing' => '正在取消',
+    _ => '等待更新',
   };
   factory DownloadJob.fromJson(Map<String, dynamic> value) => DownloadJob(
     id: value['id'] as String? ?? '',
@@ -552,9 +485,6 @@ class DownloadJob {
     created: intValue(value['created']),
     revision: intValue(value['revision']),
     archived: value['archived'] == true,
-    durationMs: intValue(value['durationMs']),
-    danmakuCached: value['danmakuCached'] == true,
-    danmakuCount: intValue(value['danmakuCount']),
   );
 }
 

@@ -5,7 +5,6 @@ import 'package:ffmpeg_kit_flutter_new_min_gpl/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min_gpl/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min_gpl/return_code.dart';
 
-import 'app_language.dart';
 import 'core_bridge.dart';
 
 class MediaProbe {
@@ -59,7 +58,7 @@ class FFmpegExecutor implements MediaExecutor {
       file,
     ]);
     final data = session.getMediaInformation()?.getAllProperties();
-    if (data == null) throw AppFailure(tr('无法读取本地视频信息，请检查文件完整性。'));
+    if (data == null) throw AppFailure('无法读取本地视频信息，请检查文件完整性。');
     return MediaProbe(Map<String, dynamic>.from(data));
   }
 
@@ -91,13 +90,13 @@ class FFmpegExecutor implements MediaExecutor {
                 ? null
                 : AppFailure(
                     _cancelled || ReturnCode.isCancel(code)
-                        ? tr('已取消本地媒体处理')
-                        : tr('本地媒体处理失败（{0}），原分集已保留。', [code?.getValue() ?? -1]),
+                        ? '已取消本地媒体处理'
+                        : '本地媒体处理失败（${code?.getValue() ?? -1}），原分集已保留。',
                   ),
           );
         } catch (_) {
           if (!finished.isCompleted) {
-            finished.complete(AppFailure(tr('无法读取媒体处理结果，原分集已保留。')));
+            finished.complete(AppFailure('无法读取媒体处理结果，原分集已保留。'));
           }
         }
       },
@@ -131,6 +130,6 @@ void verifyMediaDuration(MediaProbe probe, double expected) {
       probe.duration <= 0 ||
       expected > 0 &&
           (probe.duration - expected).abs() > max(2, expected * .02)) {
-    throw AppFailure(tr('生成的文件时长或音视频轨不完整，原分集已保留。'));
+    throw AppFailure('生成的文件时长或音视频轨不完整，原分集已保留。');
   }
 }

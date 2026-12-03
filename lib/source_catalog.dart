@@ -42,9 +42,10 @@ class SourceCatalog {
     );
     final local = topics
         ? const <String>[]
-        : ({
-            for (final drama in _library.values) categoryName(drama.category),
-          }.where(names.add).toList()..sort());
+        : ({for (final drama in _library.values) categoryName(drama.category)}
+              .where(names.add)
+              .toList()
+            ..sort());
     return [
       CatalogCategory.all,
       ...remote,
@@ -87,14 +88,12 @@ class SourceCatalog {
   Future<CatalogPage> fetch(
     CatalogCategory category, {
     int page = 1,
-    String lane = '',
     bool force = false,
   }) async {
     final result = await repository.catalog(
       source.id,
       category: _request(category),
       page: page,
-      lane: lane,
       force: force,
     );
     return _within(category, result);

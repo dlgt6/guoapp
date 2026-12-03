@@ -6,7 +6,6 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import 'app_device.dart';
-import 'app_language.dart';
 import 'background_downloads.dart';
 import 'core_bridge.dart';
 import 'diary_service.dart';
@@ -16,8 +15,10 @@ import 'models.dart';
 
 enum MergeState { queued, running, done, failed, cancelled }
 
-typedef MergeSave =
-    Future<String> Function(DownloadMerge merge, MergeTask task);
+typedef MergeSave = Future<String> Function(
+  DownloadMerge merge,
+  MergeTask task,
+);
 
 class MergeTask {
   MergeTask._(this.id, List<DownloadJob> jobs, this.file)
@@ -30,7 +31,7 @@ class MergeTask {
   final List<DownloadJob> jobs;
   final String? file;
   MergeState state = MergeState.queued;
-  String status = tr('等待合并');
+  String status = '等待合并';
   double? progress;
   Duration? remaining;
   String message = '';
@@ -74,7 +75,7 @@ class MergeQueue extends ChangeNotifier {
     } else if (task.state == MergeState.queued) {
       task
         ..state = MergeState.cancelled
-        ..message = tr('已取消合并');
+        ..message = '已取消合并';
       _notify();
     }
   }
@@ -155,7 +156,7 @@ class MergeQueue extends ChangeNotifier {
       if (merge.cancelled) {
         task
           ..state = MergeState.cancelled
-          ..message = tr('已取消合并');
+          ..message = '已取消合并';
       } else {
         task
           ..state = MergeState.failed
@@ -205,18 +206,18 @@ Duration? mergeRemaining(double? progress, Duration elapsed) {
 Future<String> saveMerge(DownloadMerge merge, MergeTask task) async {
   if (task.file case final file?) {
     await merge.write(file, file: file);
-    return tr('已保存到 {0}', [file]);
+    return '已保存到 $file';
   }
   if (Platform.isIOS) {
     final directory = Directory(
-      path.join((await getApplicationDocumentsDirectory()).path, tr('合并视频')),
+      path.join((await getApplicationDocumentsDirectory()).path, '合并视频'),
     );
     await directory.create(recursive: true);
     final file = unusedMergeFile(directory.path, merge.fileName);
     await merge.write(file, file: file);
-    return tr('已保存到「文件」App 里本应用的「合并视频」文件夹');
+    return '已保存到「文件」App 里本应用的「合并视频」文件夹';
   }
-  if (!Platform.isAndroid) throw AppFailure(tr('没有选择保存位置'));
+  if (!Platform.isAndroid) throw AppFailure('没有选择保存位置');
   final folder = safeFileName(task.drama.title);
   final temporary = await (await getTemporaryDirectory()).createTemp('merge');
   try {
@@ -228,7 +229,7 @@ Future<String> saveMerge(DownloadMerge merge, MergeTask task) async {
       await temporary.delete(recursive: true);
     } catch (_) {}
   }
-  return tr('已保存到 Movies/{0}', [folder]);
+  return '已保存到 Movies/$folder';
 }
 
 String unusedMergeFile(String directory, String name) {
