@@ -78,10 +78,30 @@ List<DanmakuFlight> planDanmaku(
   return flights;
 }
 
+const _colorfulPalette = [
+  Color(0xFFFFFFFF),
+  Color(0xFFFF5252),
+  Color(0xFFFFEB3B),
+  Color(0xFF69F0AE),
+  Color(0xFF40C4FF),
+  Color(0xFFE040FB),
+  Color(0xFFFFAB40),
+];
+
+Color _danmakuColorFor(DanmakuColorMode mode, Color base, String id) {
+  if (mode != DanmakuColorMode.colorful) return base;
+  var hash = 0;
+  for (final char in id.codeUnits) {
+    hash = (hash * 31 + char) & 0x7FFFFFFF;
+  }
+  return _colorfulPalette[hash % _colorfulPalette.length];
+}
+
 TextStyle danmakuTextStyle({
   required double fontSize,
   required DanmakuStyle style,
   bool stroke = false,
+  Color? color,
 }) {
   final weight = style.bold ? FontWeight.w700 : FontWeight.w500;
   final alpha = style.opacity;
@@ -103,7 +123,7 @@ TextStyle danmakuTextStyle({
     height: 1.2,
     fontWeight: weight,
     fontFamilyFallback: AppTheme.cjkFontFallback,
-    color: style.color.withValues(alpha: alpha),
+    color: (color ?? style.color).withValues(alpha: alpha),
     shadows: style.hasShadow
         ? [
             Shadow(
@@ -364,6 +384,14 @@ class _DanmakuLayerState extends State<_DanmakuLayer>
     }
     final style = widget.style;
     final fill = danmakuTextStyle(fontSize: widget.fontSize, style: style);
+    final colorful = style.colorMode == DanmakuColorMode.colorful;
+    final gradient = style.colorMode == DanmakuColorMode.gradient
+        ? LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [style.color, Colors.cyanAccent],
+          )
+        : null;
     final layout = (
       controller,
       controller.dataRevision,
@@ -422,10 +450,21 @@ class _DanmakuLayerState extends State<_DanmakuLayer>
                 child: RepaintBoundary(
                   child: _DanmakuText(
                     segments: flight.segments,
-                    style: fill,
+                    style: colorful
+                        ? danmakuTextStyle(
+                            fontSize: widget.fontSize,
+                            style: style,
+                            color: _danmakuColorFor(
+                              style.colorMode,
+                              style.color,
+                              flight.item.id,
+                            ),
+                          )
+                        : fill,
                     outline: outline,
                     scaler: widget.scaler,
                     fontSize: widget.fontSize,
+                    gradient: gradient,
                   ),
                 ),
               ),
@@ -543,12 +582,14 @@ class _DanmakuText extends StatelessWidget {
     required this.outline,
     required this.scaler,
     required this.fontSize,
+    this.gradient,
   });
   final List<DanmakuSegment> segments;
   final TextStyle style;
   final TextStyle? outline;
   final TextScaler scaler;
   final double fontSize;
+  final LinearGradient? gradient;
 
   InlineSpan? _span(
     DanmakuSegment segment,
@@ -603,7 +644,15 @@ class _DanmakuText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = _rich(style, withEmoji: true);
+    Widget label = _rich(style, withEmoji: true);
+    final gradient = this.gradient;
+    if (gradient != null) {
+      label = ShaderMask(
+        shaderCallback: (bounds) => gradient.createShader(bounds),
+        blendMode: BlendMode.srcIn,
+        child: label,
+      );
+    }
     final stroke = outline;
     if (stroke == null) return label;
     return Stack(

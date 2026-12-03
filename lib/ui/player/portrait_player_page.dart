@@ -18,6 +18,7 @@ import '../theme/motion.dart';
 import '../widgets/contained_slider.dart';
 import '../widgets/follow_button.dart';
 import 'danmaku_overlay.dart';
+import 'playback_hud.dart';
 import 'episode_grid.dart';
 import 'fade_presence.dart';
 import 'mini_player.dart';
@@ -603,6 +604,11 @@ class _PortraitPlayerPageState extends State<PortraitPlayerPage>
               topLimit: (session.videoSize?.aspectRatio ?? 0) > 1
                   ? math.max(_bars.top, MediaQuery.paddingOf(context).top) + 56
                   : null,
+            ),
+            PlaybackHud(
+              title:
+                  '${session.detail.drama.title} · ${tr('第 {0} 集', [session.episode.number])}',
+              player: session.player,
             ),
             SwipeControls(
               key: const ValueKey('gestures'),
