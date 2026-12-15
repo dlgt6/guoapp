@@ -24,6 +24,7 @@ import '../follow/follow_page.dart';
 import '../history/history_page.dart';
 import '../mine/mine_page.dart';
 import '../player/docked_playback_bar.dart';
+import '../search/search_page.dart';
 import '../update_prompt.dart';
 import '../widgets/page_header.dart';
 import '../modules/module_install.dart';
@@ -36,6 +37,7 @@ import '../widgets/source_bar.dart';
 
 enum AppTab {
   explore('发现', Icons.explore_outlined, Icons.explore),
+  search('搜索', Icons.search_outlined, Icons.search_rounded),
   follow('追剧', Icons.bookmark_border_rounded, Icons.bookmark_rounded),
   history('历史', Icons.history_rounded, Icons.history_rounded),
   mine('我的', Icons.person_outline_rounded, Icons.person_rounded);
@@ -128,6 +130,7 @@ class AppShellState extends State<AppShell>
   final _televisionTabs = GlobalKey();
   final _pagesKey = GlobalKey();
   final _explore = GlobalKey<ExplorePageState>();
+  final _searchPage = GlobalKey<SearchPageState>();
   late final _bars = AnimationController(vsync: this);
   late var _tab = widget.store.canBrowse ? AppTab.explore : AppTab.follow;
   late final _visitedTabs = <AppTab>{_tab};
@@ -235,6 +238,7 @@ class AppShellState extends State<AppShell>
     for (final tab in AppTab.values)
       if (switch (tab) {
         AppTab.explore => widget.store.canBrowse,
+        AppTab.search => AppScope.of(context).television,
         AppTab.history =>
           widget.store.historyTab && !AppScope.of(context).television,
         AppTab.follow || AppTab.mine => true,
@@ -243,6 +247,11 @@ class AppShellState extends State<AppShell>
   ];
 
   void _select(AppTab tab) {
+    if (tab == AppTab.search &&
+        tab != _tab &&
+        widget.store.televisionKeyboard) {
+      _searchPage.currentState?.reset();
+    }
     _settleBars(0);
     _visitedTabs.add(tab);
     setState(() => _tab = tab);
@@ -362,6 +371,11 @@ class AppShellState extends State<AppShell>
 
   Widget _root(AppTab tab) => switch (tab) {
     AppTab.explore => ExplorePage(key: _explore, store: widget.store),
+    AppTab.search => SearchPage(
+      key: _searchPage,
+      store: widget.store,
+      source: SourceSite.byId(widget.store.source),
+    ),
     AppTab.follow => FollowPage(
       store: widget.store,
       updater: _followUpdater,
@@ -544,6 +558,7 @@ class AppShellState extends State<AppShell>
     return SourceBar(
       source: source.name,
       televisionLeading: tabs,
+      showTelevisionSearch: false,
       onSwitchSource: (anchor) => pickSource(anchor, store),
       onOpenSearch: () => openSearch(context, store, source),
       onSearchSubmitted: (query) =>
