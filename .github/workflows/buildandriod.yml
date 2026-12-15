@@ -1,4 +1,4 @@
-name: Build app packages andriod
+name: Build app packages android
 
 on:
   workflow_dispatch:
@@ -170,7 +170,8 @@ jobs:
           merge-multiple: true
       - name: 发布 Release
         env:
-          GH_TOKEN: ${{ github.token }}
+          # fork 仓库下 GITHUB_TOKEN 常被限制调用 releases API（HTTP 403），优先使用自定义 PAT。
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
           TAG: ${{ needs.prepare.outputs.tag }}
           SIGNING_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
@@ -197,7 +198,11 @@ jobs:
             { printf '更新内容：\n\n%s\n\n' "$changes"; cat notes.md; } > notes.tmp
             mv notes.tmp notes.md
           fi
-          gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "红果影视 ${VERSION}" --notes-file notes.md
+          # 不传 --target：由当前检出的提交创建标签，避免 fork 下指定分支不可达提交时的 403。
+          if ! gh release create "$TAG" release/* --title "红果影视 ${VERSION}" --notes-file notes.md; then
+            echo "GITHUB_TOKEN 创建 release 失败（fork 仓库常见 403）；请在仓库 Settings > Actions > General 将 Workflow permissions 设为 Read and write，或配置 RELEASE_TOKEN（PAT，需 contents: write）后重试。" >&2
+            exit 1
+          fi
       - name: 推送到 Telegram 频道
         continue-on-error: true
         env:
