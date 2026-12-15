@@ -1,8 +1,7 @@
 name: Nightly pre-release packages
 
 on:
-  schedule:
-    - cron: '0 20 * * *'
+  # 每夜定时构建已合并到 build.yml，避免重复触发；本工作流保留手动触发。
   workflow_dispatch:
     inputs:
       force:
