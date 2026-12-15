@@ -17,7 +17,6 @@ import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import io.flutter.plugin.common.BinaryMessenger
@@ -44,10 +43,6 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
     private val wakeLock = this.context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "guoapp:playback")
         .apply { setReferenceCounted(false) }
-    @Suppress("DEPRECATION")
-    private val wifiLock = this.context.getSystemService(WifiManager::class.java)
-        .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "guoapp:playback")
-        .apply { setReferenceCounted(false) }
 
     private var title = ""
     private var subtitle = ""
@@ -63,6 +58,8 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
     private var focused = false
     private var resumeOnFocus = false
     private var noisyRegistered = false
+    private var metadataKey: List<Any?>? = null
+    private var publishedKey: List<Any?>? = null
 
     private val commandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -180,16 +177,20 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
         val position = (args["positionMs"] as? Number)?.toLong() ?: 0L
         val duration = (args["durationMs"] as? Number)?.toLong() ?: 0L
         val rate = (args["rate"] as? Number)?.toFloat()?.takeIf { it > 0f } ?: 1f
-        session.setMetadata(
-            MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-                .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
-                .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, subtitle)
-                .putLong(MediaMetadata.METADATA_KEY_DURATION, if (duration > 0) duration else -1L)
-                .apply { artwork?.let { putBitmap(MediaMetadata.METADATA_KEY_ART, it) } }
-                .build()
-        )
+        val nextMetadataKey = listOf(title, subtitle, duration, artworkPath)
+        if (nextMetadataKey != metadataKey) {
+            metadataKey = nextMetadataKey
+            session.setMetadata(
+                MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
+                    .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, subtitle)
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, if (duration > 0) duration else -1L)
+                    .apply { artwork?.let { putBitmap(MediaMetadata.METADATA_KEY_ART, it) } }
+                    .build()
+            )
+        }
         var actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP
         if (duration > 0) actions = actions or PlaybackState.ACTION_SEEK_TO
@@ -224,16 +225,21 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
         if (remote) abandonFocus()
         if (value) {
             if (!wakeLock.isHeld) wakeLock.acquire()
-            if (!wifiLock.isHeld) wifiLock.acquire()
         } else {
-            releaseLocks()
+            releaseWakeLock()
         }
     }
 
     private fun publish() {
-        val built = buildNotification()
-        notification = built
-        if (active || resumeOnFocus) {
+        val wantForeground = active || resumeOnFocus
+        val key = listOf(active, title, subtitle, artworkPath, hasPrevious, hasNext)
+        val notificationChanged = !shown || key != publishedKey
+        if (notificationChanged) {
+            publishedKey = key
+            notification = buildNotification()
+        }
+        val built = notification ?: buildNotification().also { notification = it }
+        if (wantForeground) {
             if (!serviceStarted) {
                 val intent = Intent(context, PlaybackService::class.java)
                 serviceStarted = runCatching {
@@ -247,8 +253,10 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
         } else if (serviceStarted) {
             detachService()
         }
-        notifications.notify(NOTIFICATION_ID, built)
-        shown = true
+        if (notificationChanged) {
+            notifications.notify(NOTIFICATION_ID, built)
+            shown = true
+        }
     }
 
     private fun detachService() {
@@ -284,6 +292,8 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
         if (serviceStarted) stopService()
         if (shown) notifications.cancel(NOTIFICATION_ID)
         shown = false
+        publishedKey = null
+        metadataKey = null
         notification = null
     }
 
@@ -372,9 +382,8 @@ class MediaControls(context: Context, messenger: BinaryMessenger) {
         runCatching { context.unregisterReceiver(noisyReceiver) }
     }
 
-    private fun releaseLocks() {
+    private fun releaseWakeLock() {
         if (wakeLock.isHeld) wakeLock.release()
-        if (wifiLock.isHeld) wifiLock.release()
     }
 
     private fun register(receiver: BroadcastReceiver, filter: IntentFilter) {
