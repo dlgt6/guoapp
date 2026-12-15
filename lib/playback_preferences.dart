@@ -6,6 +6,18 @@ import 'catalog_sort.dart';
 import 'desktop_player_bindings.dart';
 
 const playbackSpeeds = [.5, .75, 1.0, 1.1, 1.25, 1.5, 2.0, 3.0];
+const minPlaybackSpeed = 0.5;
+const maxPlaybackSpeed = 3.0;
+const playbackStepsPerUnit = 20;
+
+double snapPlaybackSpeed(double speed) =>
+    (speed * playbackStepsPerUnit).round() / playbackStepsPerUnit;
+
+List<double> playbackSpeedOptions(double current) =>
+    playbackSpeeds.contains(current)
+    ? playbackSpeeds
+    : ([...playbackSpeeds, current]..sort());
+
 const boostSpeeds = [1.5, 2.0, 2.5, 3.0, 4.0];
 const danmakuColors = [
   0xFFFFFFFF,
@@ -154,6 +166,7 @@ class PlaybackPreferences {
     this.directPlay = false,
     this.autoPictureInPicture = false,
     this.backgroundPlayback = false,
+    this.keepPlayingOnExit = false,
     this.videoFit = VideoFit.auto,
     this.desktopBindings = const DesktopPlayerBindings(),
   });
@@ -193,6 +206,7 @@ class PlaybackPreferences {
   final bool directPlay;
   final bool autoPictureInPicture;
   final bool backgroundPlayback;
+  final bool keepPlayingOnExit;
   final VideoFit videoFit;
   final DesktopPlayerBindings desktopBindings;
 
@@ -231,6 +245,7 @@ class PlaybackPreferences {
     bool? directPlay,
     bool? autoPictureInPicture,
     bool? backgroundPlayback,
+    bool? keepPlayingOnExit,
     VideoFit? videoFit,
     DesktopPlayerBindings? desktopBindings,
   }) => PlaybackPreferences(
@@ -266,6 +281,7 @@ class PlaybackPreferences {
     directPlay: directPlay ?? this.directPlay,
     autoPictureInPicture: autoPictureInPicture ?? this.autoPictureInPicture,
     backgroundPlayback: backgroundPlayback ?? this.backgroundPlayback,
+    keepPlayingOnExit: keepPlayingOnExit ?? this.keepPlayingOnExit,
     videoFit: videoFit ?? this.videoFit,
     desktopBindings: desktopBindings ?? this.desktopBindings,
   );
@@ -304,6 +320,7 @@ class PlaybackPreferences {
     'directPlay': directPlay,
     'autoPictureInPicture': autoPictureInPicture,
     'backgroundPlayback': backgroundPlayback,
+    if (keepPlayingOnExit) 'keepPlayingOnExit': keepPlayingOnExit,
     'videoFit': videoFit.name,
     if (!desktopBindings.isDefault) 'desktopBindings': desktopBindings.toJson(),
   };
@@ -320,7 +337,12 @@ class PlaybackPreferences {
     final danmakuColorMode =
         DanmakuColorMode.values.asNameMap()[value['danmakuColorMode']] ??
         DanmakuColorMode.normal;
-    if (!playbackSpeeds.contains(speed) || quality < 0 || quality > 4320) {
+    if (!speed.isFinite ||
+        speed < minPlaybackSpeed ||
+        speed > maxPlaybackSpeed ||
+        speed != snapPlaybackSpeed(speed) ||
+        quality < 0 ||
+        quality > 4320) {
       throw FormatException(tr('播放偏好无效'));
     }
     return PlaybackPreferences(
@@ -376,6 +398,7 @@ class PlaybackPreferences {
       directPlay: value['directPlay'] as bool? ?? false,
       autoPictureInPicture: value['autoPictureInPicture'] as bool? ?? false,
       backgroundPlayback: value['backgroundPlayback'] as bool? ?? false,
+      keepPlayingOnExit: value['keepPlayingOnExit'] as bool? ?? false,
       videoFit: VideoFit.values.asNameMap()[value['videoFit']] ?? VideoFit.auto,
       desktopBindings: DesktopPlayerBindings.fromJson(value['desktopBindings']),
     );

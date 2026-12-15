@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,8 +17,10 @@ import 'local_files.dart';
 import 'local_store.dart';
 import 'mini_edge_snap.dart';
 import 'picture_in_picture.dart';
+import 'playback_session.dart';
 import 'portable_data.dart';
 import 'ui/app.dart';
+import 'ui/player/playback_handle.dart';
 import 'ui/theme/app_theme.dart';
 import 'window_frame.dart';
 import 'window_on_top.dart';
@@ -26,8 +28,19 @@ import 'windows_data_migration.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 128 << 20;
+  if (Platform.isMacOS || Platform.isLinux) {
+    AppLifecycleListener(
+      onExitRequested: () async {
+        await PlaybackSession.disposeForAppExit();
+        return AppExitResponse.exit;
+      },
+    );
+  }
+  final Future<void>? edgeToEdge = Platform.isAndroid
+      ? SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge)
+      : null;
   if (Platform.isAndroid) {
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setSystemUIOverlayStyle(AppTheme.systemBars(Brightness.dark));
   }
   if (Platform.isWindows) {
@@ -51,18 +64,23 @@ Future<void> main() async {
         },
       );
     } catch (_) {}
+    if (Platform.isLinux) {
+      await _installLinuxExitGuard();
+    }
   }
   if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
     await restoreWindowOnTop();
     if (Platform.isWindows || Platform.isMacOS) await restoreBossKey();
     if (Platform.isWindows) await restoreMiniEdgeSnap();
   }
-  MediaKit.ensureInitialized(
-    libmpv: Platform.isLinux ? _bundledLinuxLibmpv() : null,
-  );
-  final device = await AppDevice.detect();
+  if (!Platform.isAndroid) {
+    ensureMediaKitInitialized();
+  }
+  final deviceFuture = AppDevice.detect();
+  if (edgeToEdge != null) await edgeToEdge;
+  final device = await deviceFuture;
   final rendering = Platform.isAndroid
-      ? ', 渲染: ${await AppDevice.compatibleRendering() ? 'skia' : 'impeller'}'
+      ? ', 渲染: ${device.usesCompatibleRendering ? 'skia' : 'impeller'}'
       : '';
   DiaryService.add(
     '[App] 应用启动，版本: ${device.version}, '
@@ -71,13 +89,27 @@ Future<void> main() async {
   runApp(AppBootstrap(device: device));
 }
 
-String? _bundledLinuxLibmpv() {
-  final libDir = path.join(path.dirname(Platform.resolvedExecutable), 'lib');
-  for (final name in const ['libmpv.so', 'libmpv.so.2', 'libmpv.so.1']) {
-    final candidate = path.join(libDir, name);
-    if (File(candidate).existsSync()) return candidate;
+Future<void> _installLinuxExitGuard() async {
+  try {
+    await windowManager.setPreventClose(true);
+    windowManager.addListener(_LinuxExitGuard());
+  } catch (_) {}
+}
+
+class _LinuxExitGuard with WindowListener {
+  bool _closing = false;
+
+  @override
+  Future<void> onWindowClose() async {
+    if (_closing) return;
+    _closing = true;
+    try {
+      await PlaybackSession.disposeForAppExit();
+    } finally {
+      windowManager.removeListener(this);
+      await windowManager.destroy();
+    }
   }
-  return null;
 }
 
 class AppBootstrap extends StatefulWidget {
@@ -111,16 +143,21 @@ class _AppBootstrapState extends State<AppBootstrap>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     DiaryService.add('[App] 生命周期：${state.name}');
-    if (state == AppLifecycleState.resumed && Platform.isAndroid) {
-      unawaited(_refreshDevice());
+    if (state == AppLifecycleState.resumed) {
+      if (Platform.isAndroid) {
+        unawaited(_refreshDevice());
+      }
+      if (Platform.isAndroid || Platform.isIOS) {
+        unawaited(repository.resetNetwork().catchError((Object _) {}));
+      }
     }
     if (!Platform.isIOS) return;
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       unawaited(
-        NativeRepository(background: true)
-            .controlDownloads('pauseAll')
-            .catchError((Object _) {}),
+        NativeRepository(
+          background: true,
+        ).controlDownloads('pauseAll').catchError((Object _) {}),
       );
     }
   }
@@ -138,14 +175,26 @@ class _AppBootstrapState extends State<AppBootstrap>
   Future<void> _initialize() async {
     setState(() => error = null);
     try {
-      final preferences = await SharedPreferences.getInstance();
-      await _refreshDevice();
-      await repository.initialize();
-      final support = await getApplicationSupportDirectory();
-      final local = await LocalStore.open(
-        preferences,
-        LocalFiles(Directory(path.join(support.path, 'store'))),
-      );
+      final (preferences, support, cache, external) = await (
+        SharedPreferences.getInstance(),
+        getApplicationSupportDirectory(),
+        getApplicationCacheDirectory(),
+        Platform.isAndroid
+            ? getExternalStorageDirectory()
+            : Future<Directory?>.value(null),
+      ).wait;
+      final (_, local) = await (
+        repository.initialize(
+          supportDirectory: support,
+          cacheDirectory: cache,
+          externalDirectory: external,
+        ),
+        LocalStore.open(
+          preferences,
+          LocalFiles(Directory(path.join(support.path, 'store'))),
+        ),
+      ).wait;
+      local.sourcesChanged();
       if (!mounted) return;
       setState(() {
         store = local;
