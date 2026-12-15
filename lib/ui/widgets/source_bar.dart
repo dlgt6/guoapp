@@ -20,6 +20,7 @@ class SourceBar extends StatelessWidget {
     this.categories,
     this.leading = const [],
     this.actions = const [],
+    this.showTelevisionSearch = true,
   });
   final List<Widget> leading;
   final String source;
@@ -32,6 +33,7 @@ class SourceBar extends StatelessWidget {
   final Widget? televisionLeading;
   final Widget? categories;
   final List<Widget> actions;
+  final bool showTelevisionSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -123,7 +125,7 @@ class SourceBar extends StatelessWidget {
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
             switcher,
-            search,
+            if (showTelevisionSearch) search,
             ...actions,
           ],
         ),
