@@ -10,8 +10,9 @@ import 'motion/motion_widgets.dart';
 Future<void> _toggle(BuildContext context, LocalStore store, Drama drama) =>
     store.toggleFavorite(drama).catchError((Object failure) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$failure')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$failure')));
       }
     });
 
@@ -90,7 +91,7 @@ class FollowPill extends StatelessWidget {
               borderRadius: BorderRadius.circular(corner),
             ),
             iconSize: height * 0.45,
-            textStyle: TextStyle(
+            textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
               fontSize: height >= 44 ? 15 : 14,
               fontWeight: FontWeight.w600,
             ),
