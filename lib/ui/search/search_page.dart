@@ -34,10 +34,10 @@ class SearchPage extends StatefulWidget {
   final String query;
 
   @override
-  State<SearchPage> createState() => _SearchPageState();
+  State<SearchPage> createState() => SearchPageState();
 }
 
-class _SearchPageState extends State<SearchPage> {
+class SearchPageState extends State<SearchPage> {
   late final _controller = TextEditingController(text: widget.query);
   final _focus = FocusNode();
   late final _translationListenable = Listenable.merge([
@@ -78,6 +78,22 @@ class _SearchPageState extends State<SearchPage> {
     _controller.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  /// 切换到搜索标签时清空上一次的查询与结果（电视键盘模式下使用）。
+  void reset() {
+    _debounce?.cancel();
+    _suggestion++;
+    _controller.clear();
+    _results?.dispose();
+    _shownSuggestions.clear();
+    if (!mounted) return;
+    setState(() {
+      _results = null;
+      _submitted = '';
+      _suggestions = const [];
+      _category = CatalogCategory.all.id;
+    });
   }
 
   void _forget(String query) {
