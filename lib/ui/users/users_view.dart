@@ -95,13 +95,9 @@ class UsersView extends StatelessWidget {
               if (admin)
                 SettingsTile(
                   title: tr('添加用户'),
-                  subtitle: !adminProtected
-                      ? tr('需要先为管理员设置密码')
-                      : full
-                      ? tr('最多 {0} 个用户', [maxProfiles])
-                      : null,
+                  subtitle: full ? tr('最多 {0} 个用户', [maxProfiles]) : null,
                   icon: Icons.person_add_alt_rounded,
-                  enabled: adminProtected && !full,
+                  enabled: !full,
                   onTap: _edit,
                 ),
             ],
@@ -110,7 +106,7 @@ class UsersView extends StatelessWidget {
             children: [
               SwitchTile(
                 title: tr('启动时需要登录'),
-                subtitle: admin ? tr('每次打开应用先选择用户并输入密码') : adminOnly,
+                subtitle: admin ? tr('打开应用时先选择并验证用户') : adminOnly,
                 value: store.forceLogin,
                 onChanged: admin
                     ? (value) =>
@@ -120,7 +116,7 @@ class UsersView extends StatelessWidget {
               if (store.profile.protected)
                 SettingsTile(
                   title: tr('锁定当前用户'),
-                  subtitle: tr('回到登录页，再次使用需要输入密码'),
+                  subtitle: tr('返回登录页，再次进入需输密码'),
                   trailing: const Icon(Icons.lock_outline_rounded),
                   onTap: store.lock,
                 ),
@@ -129,7 +125,11 @@ class UsersView extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              tr('各用户的追剧和观看记录独立保存，下载文件由本机共享。轻点用户即可切换，有密码的用户需要先验证。'),
+              [
+                tr('各用户追剧与历史独立保存，下载文件本机共享。'),
+                if (admin && profiles.length > 1 && !adminProtected)
+                  tr('管理员未设密码，其他用户可直接切回。'),
+              ].join('\n'),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                 height: 1.6,
