@@ -21,10 +21,18 @@ func (engine *nativeEngine) sourceDevices(ctx context.Context, source string, re
 	if register {
 		engine.mu.Lock()
 		engine.commitProviderStateLocked(source)
-		err := engine.writeCatalogDiskLocked()
+		var snapshot *nativeCatalogSnapshot
+		if engine.downloader.isIncognito(source) {
+			engine.markIncognitoSourceLocked(source)
+		} else {
+			s := engine.snapshotCatalogDiskLocked()
+			snapshot = &s
+		}
 		engine.mu.Unlock()
-		if err != nil {
-			return nil, err
+		if snapshot != nil {
+			if err := engine.writeCatalogSnapshot(*snapshot); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return map[string]any{"ready": ready}, nil
