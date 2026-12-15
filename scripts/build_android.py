@@ -4,11 +4,54 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from app_build import app
 
 root = Path(__file__).resolve().parents[1]
+
+# Maven Central 偶发 429/502 限流，Flutter 自带重试仅等 100ms，无法恢复。
+# 对 Gradle 下载类瞬时错误做退避重试，最多 3 次（等待 15s、30s）。
+_NETWORK_MARKERS = (
+    '429', '502', '503', 'too many requests', 'could not resolve',
+    'could not get resource', 'could not get', 'timed out',
+    'connection reset', 'transfer failed',
+)
+
+
+def run_flutter_build(arguments, environment):
+    """执行 flutter build，遇到依赖下载的瞬时网络错误时退避重试。"""
+    for attempt in range(3):
+        process = subprocess.Popen(
+            arguments,
+            cwd=root,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors='replace',
+        )
+        lines = []
+        for line in process.stdout:
+            sys.stdout.write(line)
+            lines.append(line)
+        sys.stdout.flush()
+        returncode = process.wait()
+        if returncode == 0:
+            return
+        output = ''.join(lines)
+        transient = any(marker in output.lower() for marker in _NETWORK_MARKERS)
+        if attempt == 2 or not transient:
+            raise SystemExit(returncode)
+        wait = 15 * (attempt + 1)
+        print(
+            f'Gradle 依赖下载疑似限流/网络错误，{wait} 秒后重试（第 {attempt + 2} 次）。',
+            flush=True,
+        )
+        time.sleep(wait)
+
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--abi', action='append', choices=['arm64-v8a', 'armeabi-v7a', 'x86_64'])
 options = parser.parse_args()
@@ -29,6 +72,6 @@ build_args = [flutter, 'build', 'apk', '--release', '--split-per-abi', '--no-pub
 if options.abi:
     targets = {'arm64-v8a': 'android-arm64', 'armeabi-v7a': 'android-arm', 'x86_64': 'android-x64'}
     build_args += ['--target-platform', ','.join(targets[abi] for abi in options.abi)]
-subprocess.run(build_args, cwd=root, env=env, check=True)
+run_flutter_build(build_args, env)
 subprocess.run([sys.executable, str(root / 'scripts' / 'package_release.py'), '--platform', 'android', *abi_args],
                cwd=root, env=env, check=True)
