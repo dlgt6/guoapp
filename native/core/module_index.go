@@ -60,9 +60,16 @@ type moduleIndexEntry struct {
 }
 
 func (entry moduleIndexEntry) usable() bool {
-	return entry.API == moduleAPIVersion && moduleIDPattern.MatchString(entry.ID) && strings.TrimSpace(entry.Name) != "" &&
+	return entry.API >= moduleMinAPIVersion && entry.API <= moduleAPIVersion && moduleIDPattern.MatchString(entry.ID) && strings.TrimSpace(entry.Name) != "" &&
 		moduleIndexRepo.MatchString(entry.Repo) && moduleIndexTag.MatchString(entry.Tag) &&
 		moduleIndexHash.MatchString(entry.SHA256[moduleManifest]) && moduleIndexHash.MatchString(entry.SHA256[moduleEntry])
+}
+
+func prefersIndexEntry(candidate, existing moduleIndexEntry) bool {
+	if candidate.API != existing.API {
+		return candidate.API > existing.API
+	}
+	return newerModuleVersion(candidate.Version, existing.Version)
 }
 
 func parseModuleIndex(raw []byte) ([]moduleIndexEntry, error) {
@@ -77,27 +84,105 @@ func parseModuleIndex(raw []byte) ([]moduleIndexEntry, error) {
 		return nil, fmt.Errorf("索引格式为第 %d 版，请更新应用", index.Format)
 	}
 	entries := []moduleIndexEntry{}
+	positions := map[string]int{}
 	for _, entry := range index.Modules {
-		if entry.usable() {
-			entries = append(entries, entry)
+		if !entry.usable() {
+			continue
 		}
+		if pos, exists := positions[entry.ID]; exists {
+			if prefersIndexEntry(entry, entries[pos]) {
+				entries[pos] = entry
+			}
+			continue
+		}
+		positions[entry.ID] = len(entries)
+		entries = append(entries, entry)
 	}
 	return entries, nil
 }
 
 func (engine *nativeEngine) moduleIndex(ctx context.Context) ([]moduleIndexEntry, int, error) {
-	var failures []string
-	for mirror, address := range moduleIndexAddresses {
-		raw, err := engine.fetchModuleResource(ctx, address, moduleIndexBytes)
-		if err == nil {
-			var entries []moduleIndexEntry
-			if entries, err = parseModuleIndex(raw); err == nil {
-				return entries, mirror, nil
+	count := len(moduleIndexAddresses)
+	if count == 0 {
+		return nil, 0, errors.New("读取模块索引失败：无可用镜像")
+	}
+	type mirrorResult struct {
+		mirror  int
+		entries []moduleIndexEntry
+		err     error
+	}
+	raceCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan mirrorResult, count)
+	launch := func(idx int) {
+		address := moduleIndexAddresses[idx]
+		go func() {
+			raw, err := engine.fetchModuleResource(raceCtx, address, moduleIndexBytes)
+			if err == nil {
+				var entries []moduleIndexEntry
+				if entries, err = parseModuleIndex(raw); err == nil {
+					results <- mirrorResult{mirror: idx, entries: entries}
+					return
+				}
+			}
+			results <- mirrorResult{mirror: idx, err: err}
+		}()
+	}
+	failures := make([]string, count)
+	launched, completed := 0, 0
+	launch(0)
+	launched = 1
+	timer := time.NewTimer(250 * time.Millisecond)
+	defer timer.Stop()
+	for completed < count {
+		if launched < count {
+			select {
+			case out := <-results:
+				completed++
+				if out.err == nil {
+					return out.entries, out.mirror, nil
+				}
+				failures[out.mirror] = out.err.Error()
+				if completed == launched {
+					launch(launched)
+					launched++
+					if !timer.Stop() {
+						select {
+						case <-timer.C:
+						default:
+						}
+					}
+					timer.Reset(250 * time.Millisecond)
+				}
+			case <-timer.C:
+				launch(launched)
+				launched++
+				if launched < count {
+					timer.Reset(250 * time.Millisecond)
+				}
+			case <-ctx.Done():
+				return nil, 0, ctx.Err()
+			}
+		} else {
+			select {
+			case out := <-results:
+				completed++
+				if out.err == nil {
+					return out.entries, out.mirror, nil
+				}
+				failures[out.mirror] = out.err.Error()
+			case <-ctx.Done():
+				return nil, 0, ctx.Err()
 			}
 		}
-		failures = append(failures, err.Error())
 	}
-	return nil, 0, fmt.Errorf("读取模块索引失败：%s", strings.Join(failures, "；"))
+	nonEmpty := failures[:0]
+	for _, f := range failures {
+		if f != "" {
+			nonEmpty = append(nonEmpty, f)
+		}
+	}
+	return nil, 0, fmt.Errorf("读取模块索引失败：%s", strings.Join(nonEmpty, "；"))
 }
 
 func (engine *nativeEngine) moduleStore(ctx context.Context) (map[string]any, error) {

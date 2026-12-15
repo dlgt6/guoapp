@@ -100,6 +100,17 @@ func (p *jsProvider) CoverAddress(ctx context.Context, drama LibraryDrama, sourc
 	return address, p.call(ctx, "coverAddress", &address, drama, sourceID)
 }
 
+func (p *jsProvider) CoverDecrypt(ctx context.Context, address string) ([]CoverDecrypt, error) {
+	var rules CoverDecryptList
+	if err := p.call(ctx, "coverDecrypt", &rules, address); err != nil {
+		return nil, err
+	}
+	if err := validateCoverDecryptRules(rules); err != nil {
+		return nil, err
+	}
+	return rules, nil
+}
+
 func (p *jsProvider) NeedsExtraMetadata(drama LibraryDrama) bool {
 	var needed bool
 	return p.quickCall("needsExtraMetadata", &needed, drama) == nil && needed
@@ -130,7 +141,7 @@ func (p *jsProvider) RestoreCatalogState(raw json.RawMessage) {
 }
 
 func (p *jsProvider) AuthorizesMedia(address *url.URL) bool {
-	if address == nil || !p.module.allowsHost(address.Hostname()) {
+	if allowed, _ := p.module.allowsURL(address); !allowed {
 		return false
 	}
 	for _, path := range p.module.manifest.MediaAuthPaths {

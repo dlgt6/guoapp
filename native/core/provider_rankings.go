@@ -45,9 +45,13 @@ type rankingCall struct {
 }
 
 type rankingCache struct {
-	mu      sync.Mutex
-	pages   map[string]RankingPage
-	pending map[string]*rankingCall
+	mu             sync.Mutex
+	writeMu        sync.Mutex
+	version        uint64
+	writtenVersion uint64
+	pages          map[string]RankingPage
+	pending        map[string]*rankingCall
+	incognito      map[string]bool
 }
 
 func allRankingBoards() []RankingBoard {
@@ -102,8 +106,8 @@ func (d *Downloader) loadRankingPage(ctx context.Context, board RankingBoard, pa
 	cache.mu.Unlock()
 
 	result, err := d.fetchRankingPage(ctx, board, page)
+	var snapshot rankingCacheSnapshot
 	cache.mu.Lock()
-	defer cache.mu.Unlock()
 	if err == nil {
 		result.BoardID, result.Page, result.FetchedAt = board.ID, page, time.Now()
 		if refresh && page == 1 {
@@ -123,7 +127,15 @@ func (d *Downloader) loadRankingPage(ctx context.Context, board RankingBoard, pa
 			delete(cache.pages, oldestKey)
 		}
 		cache.pages[key] = cloneRankingPage(result)
-		d.writeRankingCacheLocked()
+		if d.isIncognito(board.Source) {
+			if cache.incognito == nil {
+				cache.incognito = map[string]bool{}
+			}
+			cache.incognito[key] = true
+		} else {
+			delete(cache.incognito, key)
+			snapshot = d.snapshotRankingCacheLocked()
+		}
 	} else if exists && ctx.Err() == nil && time.Since(cached.FetchedAt) >= 0 && time.Since(cached.FetchedAt) < 24*time.Hour {
 		result = cloneRankingPage(cached)
 		result.Stale = true
@@ -133,6 +145,10 @@ func (d *Downloader) loadRankingPage(ctx context.Context, board RankingBoard, pa
 	pending.page, pending.err = cloneRankingPage(result), err
 	delete(cache.pending, key)
 	close(pending.done)
+	cache.mu.Unlock()
+	if snapshot.pages != nil {
+		go d.writeRankingCacheSnapshot(snapshot)
+	}
 	return result, err
 }
 

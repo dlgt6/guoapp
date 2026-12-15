@@ -1,7 +1,9 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"crypto/cipher"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -11,6 +13,49 @@ import (
 	"strings"
 	"sync"
 )
+
+type CoverDecrypt struct {
+	Type    string `json:"type"`
+	Key     string `json:"key"`
+	IV      string `json:"iv,omitempty"`
+	Padding string `json:"padding,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+
+	block    cipher.Block
+	keyBytes []byte
+	ivBytes  []byte
+}
+
+type CoverDecryptList []CoverDecrypt
+
+func (list *CoverDecryptList) UnmarshalJSON(raw []byte) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*list = nil
+		return nil
+	}
+	switch trimmed[0] {
+	case '{':
+		var item CoverDecrypt
+		if err := json.Unmarshal(trimmed, &item); err != nil {
+			return err
+		}
+		*list = CoverDecryptList{item}
+		return nil
+	case '[':
+		var items []CoverDecrypt
+		if err := json.Unmarshal(trimmed, &items); err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			return errors.New("coverDecrypt 不能为空数组")
+		}
+		*list = CoverDecryptList(items)
+		return nil
+	default:
+		return errors.New("coverDecrypt 须为对象或对象数组")
+	}
+}
 
 type SourceDescriptor struct {
 	ID                 string
@@ -23,6 +68,7 @@ type SourceDescriptor struct {
 	SkipVIPPrompt      bool
 	Aliases            []string
 	HostSuffixes       []string
+	StaticHosts        []string
 	MatchesHost        func(host string) bool
 	BaseURL            string
 	AllowEmptyCatalog  bool
@@ -32,6 +78,7 @@ type SourceDescriptor struct {
 	BrowserFingerprint bool
 	ValidCategory      func(category string) bool
 	Rankings           []RankingBoard
+	SearchCategories   []Category
 }
 
 type Provider interface {
@@ -42,13 +89,22 @@ type Provider interface {
 	ResolveMedia(ctx context.Context, task Task) (ProviderMedia, error)
 }
 
-var ErrSourceLogin = errors.New("站源需要登录")
+var (
+	ErrSourceLogin       = errors.New("站源需要登录")
+	ErrSourceUnavailable = errors.New("站源内容不可用")
+)
 
 type SourceLoginError string
 
 func (err SourceLoginError) Error() string { return string(err) }
 
 func (err SourceLoginError) Is(target error) bool { return target == ErrSourceLogin }
+
+type SourceUnavailableError string
+
+func (err SourceUnavailableError) Error() string { return string(err) }
+
+func (err SourceUnavailableError) Is(target error) bool { return target == ErrSourceUnavailable }
 
 type Sited interface {
 	BaseURL() string
@@ -74,6 +130,10 @@ type Searcher interface {
 
 type WarningSearcher interface {
 	SearchWithWarning(ctx context.Context, page int, query string) ([]Drama, bool, string, error)
+}
+
+type CategorySearcher interface {
+	SearchInCategory(ctx context.Context, page int, query, category string) ([]Drama, bool, string, error)
 }
 
 type CatalogStateful interface {
@@ -151,6 +211,10 @@ type Season struct {
 
 type SeasonProvider interface {
 	Seasons(ctx context.Context, sourceID string) ([]Season, error)
+}
+
+type CoverDecryptProvider interface {
+	CoverDecrypt(ctx context.Context, address string) ([]CoverDecrypt, error)
 }
 
 var ErrCategoriesIncomplete = errors.New("categories incomplete")
@@ -233,20 +297,73 @@ func registerProviderLocked(id string, descriptor SourceDescriptor, factory Prov
 	}
 }
 
-func registeredSource(alias string) (string, bool) {
+func registeredStaticSource(alias string) (string, bool) {
 	providerRegistry.RLock()
 	defer providerRegistry.RUnlock()
 	alias = strings.ToLower(strings.TrimSpace(alias))
 	if id, ok := providerRegistry.aliases[alias]; ok {
 		return id, true
 	}
-	for id, descriptor := range providerRegistry.descriptors {
+	for _, id := range providerRegistry.order {
+		descriptor, ok := providerRegistry.descriptors[id]
+		if !ok {
+			continue
+		}
 		for _, suffix := range descriptor.HostSuffixes {
 			if strings.HasSuffix(alias, suffix) {
 				return id, true
 			}
 		}
+	}
+	return "", false
+}
+
+func registeredSource(alias string) (string, bool) {
+	if id, ok := registeredStaticSource(alias); ok {
+		return id, true
+	}
+	providerRegistry.RLock()
+	defer providerRegistry.RUnlock()
+	alias = strings.ToLower(strings.TrimSpace(alias))
+	for _, id := range providerRegistry.order {
+		descriptor, ok := providerRegistry.descriptors[id]
+		if !ok {
+			continue
+		}
 		if descriptor.MatchesHost != nil && descriptor.MatchesHost(alias) {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+func staticOwnerForHost(host, excludeID string) (string, bool) {
+	providerRegistry.RLock()
+	defer providerRegistry.RUnlock()
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return "", false
+	}
+	if id, ok := providerRegistry.aliases[host]; ok && id != excludeID {
+		return id, true
+	}
+	for _, id := range providerRegistry.order {
+		if id == excludeID {
+			continue
+		}
+		descriptor, ok := providerRegistry.descriptors[id]
+		if !ok {
+			continue
+		}
+		for _, suffix := range descriptor.HostSuffixes {
+			if strings.HasSuffix(host, suffix) {
+				return id, true
+			}
+		}
+		if parsed, err := url.Parse(descriptor.BaseURL); err == nil && strings.EqualFold(strings.TrimSuffix(parsed.Hostname(), "."), host) {
+			return id, true
+		}
+		if staticHostsAllow(descriptor.StaticHosts, host) {
 			return id, true
 		}
 	}
