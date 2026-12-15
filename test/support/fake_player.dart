@@ -7,10 +7,12 @@ class FakeSeamlessPlatform extends PlatformPlayer
     implements SeamlessQueuePlayer {
   FakeSeamlessPlatform() : super(configuration: const PlayerConfiguration());
 
-  final queued = <({String url, Map<String, String> headers, String tag})>[];
+  final queued =
+      <({String url, Map<String, String> headers, String tag, Duration start})>[];
   var clearCalls = 0;
   var advanceCalls = 0;
   var speedBytesPerSecond = 0;
+  Object? enqueueError;
   final _transitions = StreamController<({String tag, bool auto})>.broadcast(
     sync: true,
   );
@@ -28,8 +30,10 @@ class FakeSeamlessPlatform extends PlatformPlayer
     String url, {
     Map<String, String> headers = const {},
     required String tag,
+    Duration start = Duration.zero,
   }) async {
-    queued.add((url: url, headers: headers, tag: tag));
+    if (enqueueError case final error?) throw error;
+    queued.add((url: url, headers: headers, tag: tag, start: start));
   }
 
   @override
