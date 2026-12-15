@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app_language.dart';
+import '../../content_translation.dart';
 import '../../core_bridge.dart';
 import '../../drama_feed.dart';
 import '../../local_store.dart';
@@ -11,8 +12,9 @@ import '../../models.dart';
 import '../../source_catalog.dart';
 import '../app_scope.dart';
 import '../detail/detail_page.dart';
-import '../shell/app_shell.dart';
 import '../theme/motion.dart';
+import '../widgets/category_tabs.dart';
+import '../widgets/choice_panel.dart';
 import '../widgets/drama_grid.dart';
 import '../widgets/follow_button.dart';
 import '../widgets/focus_ring.dart';
@@ -32,16 +34,25 @@ class SearchPage extends StatefulWidget {
   final String query;
 
   @override
-  State<SearchPage> createState() => SearchPageState();
+  State<SearchPage> createState() => _SearchPageState();
 }
 
-class SearchPageState extends State<SearchPage> {
+class _SearchPageState extends State<SearchPage> {
   late final _controller = TextEditingController(text: widget.query);
   final _focus = FocusNode();
+  late final _translationListenable = Listenable.merge([
+    contentTranslation.active,
+    contentTranslation.revision,
+  ]);
+  late final List<CatalogCategory> _categories =
+      widget.source.searchCategories.isEmpty
+      ? const []
+      : [CatalogCategory.all, ...widget.source.searchCategories];
   late AppRepository _repository;
   late SourceCatalog _catalog;
   DramaFeed? _results;
   String _submitted = '';
+  String _category = CatalogCategory.all.id;
   List<String> _suggestions = const [];
   Timer? _debounce;
   int _suggestion = 0;
@@ -69,23 +80,18 @@ class SearchPageState extends State<SearchPage> {
     super.dispose();
   }
 
-  void reset() {
-    _debounce?.cancel();
-    _suggestion++;
-    _controller.clear();
-    _results?.dispose();
-    _shownSuggestions.clear();
-    if (!mounted) return;
-    setState(() {
-      _results = null;
-      _submitted = '';
-      _suggestions = const [];
-    });
-  }
-
   void _forget(String query) {
     unawaited(HapticFeedback.selectionClick());
     unawaited(widget.store.forgetSearch(query).catchError((Object _) {}));
+  }
+
+  void _loadResults(String query, String category) {
+    _results?.dispose();
+    final results = _results = DramaFeed(
+      load: (page, _) =>
+          _catalog.search(query, page: page, category: category),
+    )..addListener(() => setState(() {}));
+    unawaited(results.reload());
   }
 
   void _submit(String text) {
@@ -95,16 +101,81 @@ class SearchPageState extends State<SearchPage> {
     _focus.unfocus();
     _debounce?.cancel();
     _suggestion++;
-    unawaited(widget.store.rememberSearch(query).catchError((Object _) {}));
-    _results?.dispose();
-    final results = _results = DramaFeed(
-      load: (page, _) => _catalog.search(query, page: page),
-    )..addListener(() => setState(() {}));
-    unawaited(results.reload());
+    unawaited(
+      widget.store
+          .rememberSearch(query, source: widget.source.id)
+          .catchError((Object _) {}),
+    );
+    _loadResults(query, _category);
     setState(() {
       _submitted = query;
       _suggestions = const [];
     });
+  }
+
+  void _selectCategory(String id) {
+    if (id == _category) return;
+    _category = id;
+    if (_submitted.isNotEmpty) {
+      _loadResults(_submitted, id);
+    }
+    setState(() {});
+  }
+
+  String _categoryName(CatalogCategory tab) =>
+      tab.id == CatalogCategory.all.id ? tr(tab.name) : tab.name;
+
+  String _categoryLabel(CatalogCategory tab) {
+    final name = _categoryName(tab);
+    final english = contentTranslation.active.value
+        ? contentTranslation.lookup(name)
+        : null;
+    return english == null ? name : '$name · $english';
+  }
+
+  Future<void> _pickCategory(BuildContext anchor) async {
+    final value = await showChoicePanel<String>(
+      context: anchor,
+      title: tr('全部分类'),
+      options: [
+        for (final tab in _categories)
+          ChoiceOption(
+            tab.id,
+            _categoryName(tab),
+            translate: contentTranslation.active.value
+                ? _categoryName(tab)
+                : null,
+          ),
+      ],
+      selected: _category,
+      grid: ChoiceGrid.categories,
+    );
+    if (value != null) _selectCategory(value);
+  }
+
+  Widget? _categoryTabs(BuildContext context) {
+    if (_categories.isEmpty) return null;
+    final form = AppScope.formFactorOf(context);
+    final inset = switch (form) {
+      FormFactor.phone => 0.0,
+      FormFactor.pad || FormFactor.window => 24.0,
+      FormFactor.television => televisionInset,
+    };
+    return ListenableBuilder(
+      listenable: _translationListenable,
+      builder: (context, _) => Padding(
+        padding: EdgeInsets.symmetric(horizontal: inset),
+        child: CategoryTabs<String>(
+          options: [
+            for (final tab in _categories)
+              ChoiceOption(tab.id, _categoryLabel(tab)),
+          ],
+          selected: _category,
+          onSelected: _selectCategory,
+          onShowAll: _pickCategory,
+        ),
+      ),
+    );
   }
 
   void _changed(String text) {
@@ -125,17 +196,10 @@ class SearchPageState extends State<SearchPage> {
     });
   }
 
-  void _open(Drama drama) => openPage<void>(
-    context,
-    (_) => DetailPage(store: widget.store, drama: drama),
-  );
+  void _open(Drama drama) => openDramaDetail(context, widget.store, drama);
 
   @override
   Widget build(BuildContext context) {
-    final television = AppScope.of(context).television;
-    if (television && widget.store.televisionKeyboard) {
-      return _televisionKeyboard(context);
-    }
     final field = SearchField(
       hint: tr('在 {0} 中搜索', [widget.source.name]),
       controller: _controller,
@@ -148,7 +212,8 @@ class SearchPageState extends State<SearchPage> {
           ? (query) => _repository.suggestions(widget.source.id, query)
           : null,
     );
-    if (television) {
+    final tabs = _categoryTabs(context);
+    if (AppScope.of(context).television) {
       return Scaffold(
         body: Column(
           children: [
@@ -161,6 +226,7 @@ class SearchPageState extends State<SearchPage> {
               ),
               child: field,
             ),
+            if (tabs != null) ...[const SizedBox(height: 8), tabs],
             Expanded(child: FadeSwitcher(child: _body(context))),
           ],
         ),
@@ -174,180 +240,13 @@ class SearchPageState extends State<SearchPage> {
       body: SafeArea(
         top: false,
         bottom: false,
-        child: FadeSwitcher(child: _body(context)),
-      ),
-    );
-  }
-
-  Widget _televisionKeyboard(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final query = _controller.text;
-    return Scaffold(
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              televisionInset,
-              27,
-              televisionInset,
-              8,
-            ),
-            child: Container(
-              height: 56,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(28),
-              ),
-              child: Row(
+        child: tabs == null
+            ? FadeSwitcher(child: _body(context))
+            : Column(
                 children: [
-                  Icon(Icons.search_rounded, color: colors.primary, size: 24),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      query.isEmpty ? tr('输入剧名拼音首字母，例如 BDZC') : query,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        color: query.isEmpty ? colors.onSurfaceVariant : null,
-                        letterSpacing: query.isEmpty ? null : 2,
-                      ),
-                    ),
-                  ),
+                  tabs,
+                  Expanded(child: FadeSwitcher(child: _body(context))),
                 ],
-              ),
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                televisionInset,
-                0,
-                televisionInset,
-                27,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 24,
-                children: [
-                  Flexible(
-                    flex: 4,
-                    fit: FlexFit.tight,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 640),
-                        child: _searchKeys(),
-                      ),
-                    ),
-                  ),
-                  Flexible(
-                    flex: 5,
-                    fit: FlexFit.tight,
-                    child: FadeSwitcher(child: _body(context)),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _searchKeys() {
-    const rows = ['ABCDEF', 'GHIJKL', 'MNOPQR', 'STUVWX', 'YZ1234', '567890'];
-    void edit(String text) {
-      _controller.text = text;
-      _changed(text);
-    }
-
-    return Column(
-      spacing: 8,
-      children: [
-        for (final (row, keys) in rows.indexed)
-          Expanded(
-            child: Row(
-              spacing: 8,
-              children: [
-                for (final (column, key) in keys.split('').indexed)
-                  Expanded(
-                    child: _searchKey(
-                      autofocus: row == 0 && column == 0,
-                      onPressed: () => edit(_controller.text + key),
-                      child: Text(
-                        key,
-                        style: const TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        Expanded(
-          child: Row(
-            spacing: 8,
-            children: [
-              Expanded(
-                child: _searchKey(
-                  onPressed: () {
-                    final text = _controller.text;
-                    if (text.isNotEmpty) {
-                      edit(text.substring(0, text.length - 1));
-                    }
-                  },
-                  child: const Icon(Icons.backspace_outlined, size: 24),
-                ),
-              ),
-              Expanded(
-                child: _searchKey(
-                  onPressed: () => edit(''),
-                  child: Text(tr('清空'), style: const TextStyle(fontSize: 20)),
-                ),
-              ),
-              Expanded(
-                child: _searchKey(
-                  filled: true,
-                  onPressed: () => _submit(_controller.text),
-                  child: Text(tr('搜索'), style: const TextStyle(fontSize: 20)),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _searchKey({
-    required VoidCallback onPressed,
-    required Widget child,
-    bool autofocus = false,
-    bool filled = false,
-  }) {
-    final style = FilledButton.styleFrom(
-      padding: EdgeInsets.zero,
-      minimumSize: Size.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-    );
-    return FocusRing(
-      radius: 10,
-      child: SizedBox.expand(
-        child: filled
-            ? FilledButton(
-                autofocus: autofocus,
-                style: style,
-                onPressed: onPressed,
-                child: child,
-              )
-            : FilledButton.tonal(
-                autofocus: autofocus,
-                style: style,
-                onPressed: onPressed,
-                child: child,
               ),
       ),
     );
@@ -357,6 +256,7 @@ class SearchPageState extends State<SearchPage> {
     final television = AppScope.of(context).television;
     if (_suggestions.isNotEmpty && _controller.text.trim() != _submitted) {
       return ListView(
+        dragStartBehavior: AppScope.dragStartOf(context),
         key: const ValueKey('suggest'),
         padding: television
             ? const EdgeInsets.fromLTRB(televisionInset, 8, televisionInset, 27)
@@ -414,40 +314,38 @@ class SearchPageState extends State<SearchPage> {
         ? 16.0
         : 24.0;
     return ListenableBuilder(
-      key: ValueKey(('results', _submitted)),
+      key: ValueKey(('results', _submitted, _category)),
       listenable: widget.store,
-      builder: (context, _) => LayoutBuilder(
-        builder: (context, constraints) => AutoLoadMore(
-          feed: results,
-          child: CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  inset,
-                  television ? 16 : 8,
-                  inset,
-                  0,
-                ),
-                sliver: DramaSliverGrid(
-                  width: constraints.maxWidth - inset * 2,
-                  items: results.items,
-                  watchedOf: (drama) => widget.store.watched(drama.id) != null,
-                  autofocus: television,
-                  onOpen: _open,
-                  onMore: (drama) => quickFollow(context, widget.store, drama),
-                ),
+      builder: (context, _) => AutoLoadMore(
+        feed: results,
+        child: CustomScrollView(
+          dragStartBehavior: AppScope.dragStartOf(context),
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                inset,
+                television ? 16 : 8,
+                inset,
+                0,
               ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  inset,
-                  8,
-                  inset,
-                  television ? 27 : 16,
-                ),
-                sliver: SliverToBoxAdapter(child: FeedFooter(feed: results)),
+              sliver: DramaSliverGrid(
+                items: results.items,
+                watchedOf: (drama) => widget.store.watched(drama.id) != null,
+                autofocus: television,
+                onOpen: _open,
+                onMore: (drama) => quickFollow(context, widget.store, drama),
               ),
-            ],
-          ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                inset,
+                8,
+                inset,
+                television ? 27 : 16,
+              ),
+              sliver: SliverToBoxAdapter(child: FeedFooter(feed: results)),
+            ),
+          ],
         ),
       ),
     );
@@ -472,6 +370,7 @@ class SearchPageState extends State<SearchPage> {
     }
     final theme = Theme.of(context);
     return ListView(
+      dragStartBehavior: AppScope.dragStartOf(context),
       key: const ValueKey('recent'),
       padding: AppScope.of(context).television
           ? const EdgeInsets.fromLTRB(televisionInset, 8, televisionInset, 27)
