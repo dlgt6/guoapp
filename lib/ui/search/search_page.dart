@@ -328,17 +328,17 @@ class SearchPageState extends State<SearchPage> {
                 spacing: 24,
                 children: [
                   Flexible(
-                    flex: 4,
+                    flex: 3,
                     fit: FlexFit.tight,
                     child: Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 640),
+                        constraints: const BoxConstraints(maxHeight: 560),
                         child: _searchKeys(),
                       ),
                     ),
                   ),
                   Flexible(
-                    flex: 5,
+                    flex: 6,
                     fit: FlexFit.tight,
                     child: FadeSwitcher(child: _body(context)),
                   ),
@@ -469,7 +469,10 @@ class SearchPageState extends State<SearchPage> {
                 builder: (focusNode) => ListTile(
                   focusNode: focusNode,
                   leading: const Icon(Icons.search_rounded),
-                  title: Text(item),
+                  title: Text(
+                    item,
+                    style: television ? const TextStyle(fontSize: 20) : null,
+                  ),
                   onTap: () => _submit(item),
                 ),
               ),
@@ -566,6 +569,7 @@ class SearchPageState extends State<SearchPage> {
       );
     }
     final theme = Theme.of(context);
+    final television = AppScope.of(context).television;
     return ListView(
       dragStartBehavior: AppScope.dragStartOf(context),
       key: const ValueKey('recent'),
@@ -578,9 +582,11 @@ class SearchPageState extends State<SearchPage> {
             Expanded(
               child: Text(
                 tr('最近搜索'),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style:
+                    (television
+                            ? theme.textTheme.titleLarge
+                            : theme.textTheme.titleSmall)
+                        ?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
             FocusRing(
@@ -589,7 +595,10 @@ class SearchPageState extends State<SearchPage> {
                 onPressed: () => widget.store.clearRecentSearches().catchError(
                   (Object _) {},
                 ),
-                child: Text(tr('清空')),
+                child: Text(
+                  tr('清空'),
+                  style: television ? const TextStyle(fontSize: 18) : null,
+                ),
               ),
             ),
           ],
@@ -610,8 +619,16 @@ class SearchPageState extends State<SearchPage> {
                     onLongPress: () => _forget(query),
                     onSecondaryTap: () => _forget(query),
                     child: ActionChip(
-                      avatar: const Icon(Icons.history_rounded, size: 16),
-                      label: Text(query),
+                      avatar: Icon(
+                        Icons.history_rounded,
+                        size: television ? 22 : 16,
+                      ),
+                      label: Text(
+                        query,
+                        style: television
+                            ? const TextStyle(fontSize: 19)
+                            : null,
+                      ),
                       onPressed: () => _submit(query),
                     ),
                   ),
