@@ -3,22 +3,50 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:path/path.dart' as path;
 
 import '../../android_exo_player.dart';
 import '../../core_bridge.dart';
+import '../../ios_mpv_queue_player.dart';
 import '../../local_store.dart';
 import '../../models.dart';
 import '../../playback_preferences.dart';
 import '../../playback_session.dart';
 
-Player _mpvPlayer() => Player(
-  configuration: PlayerConfiguration(
+bool _mediaKitInitialized = false;
+
+String? _bundledLinuxLibmpv() {
+  final libDir = path.join(path.dirname(Platform.resolvedExecutable), 'lib');
+  for (final name in const ['libmpv.so', 'libmpv.so.2', 'libmpv.so.1']) {
+    final candidate = path.join(libDir, name);
+    if (File(candidate).existsSync()) return candidate;
+  }
+  return null;
+}
+
+void ensureMediaKitInitialized() {
+  if (_mediaKitInitialized) return;
+  _mediaKitInitialized = true;
+  MediaKit.ensureInitialized(
+    libmpv: Platform.isLinux ? _bundledLinuxLibmpv() : null,
+  );
+}
+
+Player _mpvPlayer() {
+  ensureMediaKitInitialized();
+  final configuration = PlayerConfiguration(
     bufferSize: 32 * 1024 * 1024,
     logLevel: Platform.isIOS && !kReleaseMode
         ? MPVLogLevel.v
         : MPVLogLevel.error,
-  ),
-);
+  );
+  return Player(
+    configuration: configuration,
+    platformPlayer: Platform.isIOS
+        ? IOSMpvQueuePlayer(configuration: configuration)
+        : null,
+  );
+}
 
 Player _exoPlayer({required bool software, required bool lowMemory}) {
   final configuration = const PlayerConfiguration();
@@ -58,7 +86,7 @@ class PlaybackHandle {
       standby = null;
     } else {
       main = _mpv(decoder);
-      standby = preopen ? _mpv(decoder) : null;
+      standby = preopen && !Platform.isIOS ? _mpv(decoder) : null;
     }
     session = PlaybackSession(
       repository: repository,
@@ -72,6 +100,8 @@ class PlaybackHandle {
       autoplay: autoplay,
     );
   }
+
+  PlaybackHandle.forSession(this.session);
 
   late final PlaybackSession session;
   final _videos = <Player, VideoController>{};

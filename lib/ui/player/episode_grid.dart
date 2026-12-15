@@ -6,8 +6,8 @@ import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
 import '../../models.dart';
-import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
+import '../theme/app_theme.dart';
 
 const _cellHeight = 48.0;
 const _cellGap = 8.0;
@@ -29,7 +29,6 @@ class EpisodeGrid extends StatefulWidget {
     this.downloading = const {},
     this.minCellWidth,
     this.inset = 16,
-    this.initialFocus = false,
   });
   final List<Episode> episodes;
   final int current;
@@ -43,7 +42,6 @@ class EpisodeGrid extends StatefulWidget {
   final Set<int> downloading;
   final double? minCellWidth;
   final double inset;
-  final bool initialFocus;
 
   @override
   State<EpisodeGrid> createState() => _EpisodeGridState();
@@ -52,7 +50,6 @@ class EpisodeGrid extends StatefulWidget {
 class _EpisodeGridState extends State<EpisodeGrid> {
   final _scroll = ScrollController();
   final _headerKey = GlobalKey();
-  final _currentFocus = FocusNode(debugLabel: 'episode-current');
   bool? _dragAdds;
   int _dragAnchor = 0;
   Set<int> _dragBase = const {};
@@ -62,10 +59,6 @@ class _EpisodeGridState extends State<EpisodeGrid> {
   double _gridHeight = 0;
   int _columns = 5;
   int _revealed = -1;
-  bool _initialFocused = false;
-  bool _focusPending = false;
-  int _focusAttempts = 0;
-  static const _maxFocusAttempts = 60;
 
   List<Episode> get _episodes => widget.episodes;
   Set<int> get _selected => widget.selected;
@@ -82,29 +75,7 @@ class _EpisodeGridState extends State<EpisodeGrid> {
   void dispose() {
     _autoScroll?.cancel();
     _scroll.dispose();
-    _currentFocus.dispose();
     super.dispose();
-  }
-
-  /// The grid is lazy: when it opens on a late episode, the current cell is
-  /// not built yet when the first post-frame callback runs (the reveal jump
-  /// only schedules a new frame). Retry until the node is actually attached
-  /// instead of dropping the focus request forever.
-  void _scheduleInitialFocus() {
-    if (!mounted || _initialFocused || _focusPending) return;
-    if (!widget.initialFocus || widget.touch) return;
-    _focusPending = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _focusPending = false;
-      if (!mounted || _initialFocused) return;
-      if (!widget.initialFocus || widget.touch) return;
-      if (_currentFocus.context != null) {
-        _initialFocused = true;
-        _currentFocus.requestFocus();
-        return;
-      }
-      if (_focusAttempts++ < _maxFocusAttempts) _scheduleInitialFocus();
-    });
   }
 
   double get _top => _listTop + (_headerKey.currentContext?.size?.height ?? 0);
@@ -248,6 +219,7 @@ class _EpisodeGridState extends State<EpisodeGrid> {
       _gridHeight = constraints.maxHeight;
       final named = episodesNamed(_episodes);
       final available = _gridWidth - widget.inset * 2;
+      final previousColumns = _columns;
       _columns = switch (widget.minCellWidth) {
         null when named => 1,
         null => 5,
@@ -257,15 +229,12 @@ class _EpisodeGridState extends State<EpisodeGrid> {
               .floor(),
         ),
       };
-      if (_revealed != widget.current) {
+      if (_revealed != widget.current || previousColumns != _columns) {
         final animate = _revealed >= 0;
         _revealed = widget.current;
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _reveal(animate: animate),
         );
-      }
-      if (widget.initialFocus && !widget.touch && !_initialFocused) {
-        _scheduleInitialFocus();
       }
       final selecting = widget.selecting;
       final rows = SliverFixedExtentList(
@@ -274,47 +243,44 @@ class _EpisodeGridState extends State<EpisodeGrid> {
           childCount: (_episodes.length / _columns).ceil(),
           (context, row) => Padding(
             padding: const EdgeInsets.only(bottom: _cellGap),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: _cellGap,
-              children: [
-                for (
-                  var index = row * _columns;
-                  index < (row + 1) * _columns;
-                  index++
-                )
-                  Expanded(
-                    child: index < _episodes.length
-                        ? _EpisodeCell(
-                            episode: _episodes[index],
-                            named: named,
-                            current: index == widget.current,
-                            watched: index < widget.current,
-                            selected: selecting
-                                ? _selected.contains(index)
-                                : null,
-                            marker: widget.downloaded.contains(index)
-                                ? Icons.check_rounded
-                                : widget.downloading.contains(index)
-                                ? Icons.arrow_downward_rounded
-                                : null,
-                            focusNode:
-                                widget.initialFocus &&
-                                    !widget.touch &&
-                                    index == widget.current
-                                ? _currentFocus
-                                : null,
-                            onPressed: _locked(index)
-                                ? null
-                                : !selecting
-                                ? () => widget.onPick(index)
-                                : widget.touch
-                                ? () => _toggle(index)
-                                : null,
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-              ],
+            child: Material(
+              type: MaterialType.transparency,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: _cellGap,
+                children: [
+                  for (
+                    var index = row * _columns;
+                    index < (row + 1) * _columns;
+                    index++
+                  )
+                    Expanded(
+                      child: index < _episodes.length
+                          ? _EpisodeCell(
+                              episode: _episodes[index],
+                              named: named,
+                              current: index == widget.current,
+                              watched: index < widget.current,
+                              selected: selecting
+                                  ? _selected.contains(index)
+                                  : null,
+                              marker: widget.downloaded.contains(index)
+                                  ? Icons.check_rounded
+                                  : widget.downloading.contains(index)
+                                  ? Icons.arrow_downward_rounded
+                                  : null,
+                              onPressed: _locked(index)
+                                  ? null
+                                  : !selecting
+                                  ? () => widget.onPick(index)
+                                  : widget.touch
+                                  ? () => _toggle(index)
+                                  : null,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -375,7 +341,6 @@ class _EpisodeCell extends StatelessWidget {
     required this.selected,
     required this.onPressed,
     this.marker,
-    this.focusNode,
   });
   final Episode episode;
   final bool named;
@@ -384,7 +349,6 @@ class _EpisodeCell extends StatelessWidget {
   final bool? selected;
   final VoidCallback? onPressed;
   final IconData? marker;
-  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -402,85 +366,54 @@ class _EpisodeCell extends StatelessWidget {
       color: foreground,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    return Semantics(
-      button: true,
-      selected: selected ?? current,
-      label: [
-        named ? episode.label : tr('第 {0} 集', [episode.number]),
-        if (episode.vip) 'VIP',
-        if (marker != null)
-          marker == Icons.check_rounded ? tr('已下载') : tr('下载中'),
-      ].join(tr('，')),
-      excludeSemantics: true,
-      child: AnimatedContainer(
-        duration: Motion.of(context, Motion.short),
-        curve: Motion.standard,
-        decoration: ShapeDecoration(
-          color: current
-              ? colors.primaryContainer
-              : marker != null
-              ? colors.surfaceContainer
-              : theme.brightness == Brightness.dark
-              ? colors.surfaceContainerHigh
-              : colors.surfaceContainerLowest,
-          shape: RoundedRectangleBorder(borderRadius: radius),
+    final background = current
+        ? colors.primaryContainer
+        : marker != null
+        ? colors.surfaceContainer
+        : theme.brightness == Brightness.dark
+        ? colors.surfaceContainerHigh
+        : colors.surfaceContainerLowest;
+    final Widget body;
+    if (!named && !current && marker == null && !episode.vip) {
+      body = Center(child: Text('${episode.number}', style: style));
+    } else {
+      final label = Padding(
+        padding: named
+            ? EdgeInsets.fromLTRB(
+                marker == null ? 14 : 24,
+                0,
+                episode.vip ? 34 : 14,
+                0,
+              )
+            : EdgeInsets.zero,
+        child: Row(
+          mainAxisAlignment: named
+              ? MainAxisAlignment.start
+              : MainAxisAlignment.center,
+          spacing: 4,
+          children: [
+            if (current)
+              Icon(Icons.equalizer_rounded, size: 14, color: foreground),
+            if (named)
+              Expanded(
+                child: Text(
+                  episode.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
+              )
+            else
+              Text('${episode.number}', style: style),
+          ],
         ),
-        foregroundDecoration: ShapeDecoration(
-          shape: RoundedRectangleBorder(
-            borderRadius: radius,
-            side: BorderSide(
-              color: selected == true
-                  ? colors.primary
-                  : colors.primary.withValues(alpha: 0),
-              width: 2,
-            ),
-          ),
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          shape: RoundedRectangleBorder(borderRadius: radius),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            focusNode: focusNode,
-            onTap: onPressed,
-            child: Stack(
+      );
+      body = marker == null && !episode.vip
+          ? label
+          : Stack(
               fit: StackFit.expand,
               children: [
-                Padding(
-                  padding: named
-                      ? EdgeInsets.fromLTRB(
-                          marker == null ? 14 : 24,
-                          0,
-                          episode.vip ? 34 : 14,
-                          0,
-                        )
-                      : EdgeInsets.zero,
-                  child: Row(
-                    mainAxisAlignment: named
-                        ? MainAxisAlignment.start
-                        : MainAxisAlignment.center,
-                    spacing: 4,
-                    children: [
-                      if (current)
-                        Icon(
-                          Icons.equalizer_rounded,
-                          size: 14,
-                          color: foreground,
-                        ),
-                      if (named)
-                        Expanded(
-                          child: Text(
-                            episode.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: style,
-                          ),
-                        )
-                      else
-                        Text('${episode.number}', style: style),
-                    ],
-                  ),
-                ),
+                label,
                 if (marker case final marker?)
                   Positioned(
                     left: 6,
@@ -517,8 +450,31 @@ class _EpisodeCell extends StatelessWidget {
                     ),
                   ),
               ],
-            ),
-          ),
+            );
+    }
+    return Semantics(
+      button: true,
+      selected: selected ?? current,
+      label: [
+        named ? episode.label : tr('第 {0} 集', [episode.number]),
+        if (episode.vip) 'VIP',
+        if (marker != null)
+          marker == Icons.check_rounded ? tr('已下载') : tr('下载中'),
+      ].join(tr('，')),
+      excludeSemantics: true,
+      child: Ink(
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: radius,
+          border: selected == true
+              ? Border.all(color: colors.primary, width: 2)
+              : null,
+        ),
+        child: InkWell(
+          borderRadius: radius,
+          overlayColor: AppTheme.overlay(foreground),
+          onTap: onPressed,
+          child: body,
         ),
       ),
     );

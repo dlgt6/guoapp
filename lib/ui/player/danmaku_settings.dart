@@ -16,7 +16,41 @@ List<String> get _colorLabels => [
   tr('绿色'),
 ];
 
-List<String> get _colorModeLabels => [tr('默认'), tr('彩色'), tr('渐变')];
+class DanmakuSettingsList extends StatelessWidget {
+  const DanmakuSettingsList({
+    super.key,
+    required this.session,
+    required this.onFailure,
+  });
+
+  final PlaybackSession session;
+  final VoidCallback onFailure;
+
+  Future<void> _toggle() async {
+    try {
+      await session.toggleDanmaku();
+    } catch (_) {
+      onFailure();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session,
+    builder: (context, _) => ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(tr('显示弹幕')),
+          value: session.danmakuEnabled,
+          onChanged: (_) => _toggle(),
+        ),
+        DanmakuSettings(session: session, onFailure: onFailure, dense: true),
+      ],
+    ),
+  );
+}
 
 class DanmakuSettings extends StatelessWidget {
   const DanmakuSettings({
@@ -58,7 +92,6 @@ class DanmakuSettings extends StatelessWidget {
 
   Widget _scaleTile() => SliderTile(
     title: tr('字号'),
-    subtitle: tr('相对默认字号的比例'),
     value: _scale,
     min: danmakuScaleMin,
     max: danmakuScaleMax,
@@ -71,7 +104,6 @@ class DanmakuSettings extends StatelessWidget {
 
   Widget _opacityTile() => SliderTile(
     title: tr('透明度'),
-    subtitle: tr('调低后弹幕更透，不挡画面'),
     value: _opacity,
     min: .1,
     max: 1,
@@ -84,7 +116,6 @@ class DanmakuSettings extends StatelessWidget {
 
   Widget _strokeTile() => SliderTile(
     title: tr('描边'),
-    subtitle: _stroke == 0 ? tr('关闭') : tr('描边越粗字越突出'),
     value: _stroke,
     min: danmakuStrokeMin,
     max: danmakuStrokeMax,
@@ -97,7 +128,6 @@ class DanmakuSettings extends StatelessWidget {
 
   Widget _shadowTile() => SliderTile(
     title: tr('阴影'),
-    subtitle: _shadow == 0 ? tr('关闭') : tr('阴影越浓字越清晰'),
     value: _shadow,
     min: danmakuShadowMin,
     max: danmakuShadowMax,
@@ -110,7 +140,6 @@ class DanmakuSettings extends StatelessWidget {
 
   Widget _speedTile() => SliderTile(
     title: tr('滚动速度'),
-    subtitle: tr('弹幕划过屏幕的快慢'),
     value: _preferences.danmakuSpeed,
     min: danmakuSpeedMin,
     max: danmakuSpeedMax,
@@ -124,7 +153,6 @@ class DanmakuSettings extends StatelessWidget {
   Future<void> _asyncSave({
     double? scale,
     int? color,
-    DanmakuColorMode? colorMode,
     double? opacity,
     double? stroke,
     double? shadow,
@@ -138,7 +166,6 @@ class DanmakuSettings extends StatelessWidget {
       _preferences.copyWith(
         danmakuScale: scale,
         danmakuColor: color,
-        danmakuColorMode: colorMode,
         danmakuOpacity: opacity,
         danmakuStroke: stroke,
         danmakuShadow: shadow,
@@ -173,58 +200,31 @@ class DanmakuSettings extends StatelessWidget {
         _section(context, tr('外观')),
         _scaleTile(),
         Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(tr('颜色'), style: label),
-        ),
-        Padding(
           padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
           child: Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final (index, mode) in DanmakuColorMode.values.indexed)
+              for (final (index, color) in danmakuColors.indexed)
                 ChoiceChip(
-                  label: Text(_colorModeLabels[index]),
-                  selected: preferences.danmakuColorMode == mode,
+                  avatar: CircleAvatar(backgroundColor: Color(color)),
+                  label: Text(_colorLabels[index]),
+                  selected: preferences.danmakuColor == color,
                   showCheckmark: false,
                   shape: const StadiumBorder(),
                   onSelected: (_) => _apply(
                     () =>
-                        session?.setDanmakuColorMode(mode) ??
-                        _asyncSave(colorMode: mode),
+                        session?.setDanmakuColor(color) ??
+                        _asyncSave(color: color),
                   ),
                 ),
             ],
           ),
         ),
-        if (preferences.danmakuColorMode == DanmakuColorMode.normal)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (index, color) in danmakuColors.indexed)
-                  ChoiceChip(
-                    avatar: CircleAvatar(backgroundColor: Color(color)),
-                    label: Text(_colorLabels[index]),
-                    selected: preferences.danmakuColor == color,
-                    showCheckmark: false,
-                    shape: const StadiumBorder(),
-                    onSelected: (_) => _apply(
-                      () =>
-                          session?.setDanmakuColor(color) ??
-                          _asyncSave(color: color),
-                    ),
-                  ),
-              ],
-            ),
-          ),
         _opacityTile(),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(tr('加粗')),
-          subtitle: Text(tr('加粗的字在亮背景上更清楚')),
           value: preferences.danmakuBold,
           onChanged: (value) => _apply(
             () => session?.setDanmakuBold(value) ?? _asyncSave(bold: value),
@@ -237,8 +237,8 @@ class DanmakuSettings extends StatelessWidget {
         _section(context, tr('合并重复')),
         Text(
           preferences.danmakuMerge == DanmakuMerge.off
-              ? tr('关闭时每条弹幕单独滚动。')
-              : tr('时间相近、文字完全相同的弹幕并成一条，后面标上出现的次数。'),
+              ? tr('每条弹幕单独滚动')
+              : tr('相近时间的相同弹幕合为一条并计数'),
           style: TextStyle(fontSize: 13, height: 1.4, color: label.color),
         ),
         Padding(
@@ -287,7 +287,7 @@ class DanmakuSettings extends StatelessWidget {
         _section(context, tr('屏蔽词')),
         Text(
           preferences.danmakuWords.isEmpty
-              ? tr('没有屏蔽词，含屏蔽词的弹幕会直接不显示。')
+              ? tr('含屏蔽词的弹幕将不显示')
               : tr('已屏蔽 {0} 个词：{1}', [
                   preferences.danmakuWords.length,
                   preferences.danmakuWords.join(tr('、')),
@@ -314,8 +314,9 @@ class DanmakuSettings extends StatelessWidget {
     padding: EdgeInsets.fromLTRB(0, dense ? 18 : 24, 0, 8),
     child: Text(
       title,
-      style: Theme.of(context).textTheme.titleSmall
-          ?.copyWith(fontWeight: FontWeight.w700),
+      style: Theme.of(
+        context,
+      ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
     ),
   );
 }
