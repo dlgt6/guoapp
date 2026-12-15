@@ -19,9 +19,9 @@ import '../../media_pipeline.dart';
 import '../../models.dart';
 import '../app_scope.dart';
 import '../detail/detail_page.dart';
+import '../player/docked_playback_bar.dart';
 import '../player/playback_handle.dart';
 import '../player/playback_page.dart';
-import '../shell/app_shell.dart';
 import '../theme/motion.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/focus_ring.dart';
@@ -326,20 +326,38 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     final position = watch?.episode == episode.number && !watch!.finished
         ? watch.position
         : 0.0;
-    final handle = PlaybackHandle(
-      repository: AppScope.of(context).repository,
-      store: widget.store,
-      detail: DramaDetail(item.drama, [
-        for (final job in item.episodes) job.episode,
-      ]),
+    final background = AppScope.of(context).backgroundPlayback;
+    final docked = background?.takeMatching(
+      item.drama.id,
+      episodeCount: item.episodes.length,
       index: index,
-      position: position,
-      preopen: widget.store.playbackPreferences.preopens(
-        television: AppScope.of(context).television,
-      ),
-      television: AppScope.of(context).television,
+      episodeNumber: episode.number,
     );
-    handle.session.start(index, position: position);
+    final PlaybackHandle handle;
+    if (docked != null) {
+      handle = docked;
+      if (index != handle.session.index) {
+        handle.session.start(index, position: position);
+      } else if (handle.session.paused) {
+        handle.session.setPlaying(true);
+      }
+    } else {
+      background?.stop();
+      handle = PlaybackHandle(
+        repository: AppScope.of(context).repository,
+        store: widget.store,
+        detail: DramaDetail(item.drama, [
+          for (final job in item.episodes) job.episode,
+        ]),
+        index: index,
+        position: position,
+        preopen: widget.store.playbackPreferences.preopens(
+          television: AppScope.of(context).television,
+        ),
+        television: AppScope.of(context).television,
+      );
+      handle.session.start(index, position: position);
+    }
     await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => PlaybackPage(store: widget.store, handle: handle),
@@ -352,9 +370,9 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([widget.store, widget.downloads, _updater]),
     builder: (context, _) {
-      final item = downloadedDramas(widget.downloads.jobs)
-          .where((entry) => entry.drama.id == widget.drama.id)
-          .firstOrNull;
+      final item = downloadedDramas(
+        widget.downloads.jobs,
+      ).where((entry) => entry.drama.id == widget.drama.id).firstOrNull;
       final selection = item == null
           ? null
           : _selection?.intersection({for (final job in item.episodes) job.id});
@@ -389,10 +407,7 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
     icon: icon ? Icons.refresh_rounded : null,
   );
 
-  void _openDetail(Drama drama) => openPage<void>(
-    context,
-    (_) => DetailPage(store: widget.store, drama: drama),
-  );
+  void _openDetail(Drama drama) => openDramaDetail(context, widget.store, drama);
 
   Widget _editButton(DownloadedDrama? item, {bool icon = true}) => _textButton(
     tr('编辑'),
@@ -527,34 +542,53 @@ class _DownloadedDramaPageState extends State<DownloadedDramaPage> {
         child: _content(context, item, selection, inset: 16),
       ),
       bottomNavigationBar: selection == null || item == null
-          ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: SizedBox(
-                  height: 48,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 8,
-                    children: [
-                      Expanded(
-                        child: _mergeButton(item, selection, compact: true),
+          ? DockedPlaybackBar(store: widget.store, bottomInset: true)
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DockedPlaybackBar(store: widget.store),
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: SizedBox(
+                      height: 48,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 8,
+                        children: [
+                          Expanded(
+                            child: _mergeButton(item, selection, compact: true),
+                          ),
+                          if (SourceSite.byId(item.drama.source).danmaku)
+                            Expanded(
+                              child: _danmakuButton(
+                                item,
+                                selection,
+                                compact: true,
+                              ),
+                            ),
+                          if (Platform.isAndroid)
+                            Expanded(
+                              child: _exportButton(
+                                item,
+                                selection,
+                                compact: true,
+                              ),
+                            ),
+                          Expanded(
+                            child: _deleteButton(
+                              item,
+                              selection,
+                              compact: true,
+                            ),
+                          ),
+                        ],
                       ),
-                      if (SourceSite.byId(item.drama.source).danmaku)
-                        Expanded(
-                          child: _danmakuButton(item, selection, compact: true),
-                        ),
-                      if (Platform.isAndroid)
-                        Expanded(
-                          child: _exportButton(item, selection, compact: true),
-                        ),
-                      Expanded(
-                        child: _deleteButton(item, selection, compact: true),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
     );
   }

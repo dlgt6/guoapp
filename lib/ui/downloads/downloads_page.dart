@@ -54,6 +54,7 @@ class _DownloadsPageState extends State<DownloadsPage>
   Set<String>? _selection;
   bool _busy = false;
   final _enteredJobs = <Object>{};
+  final _gridColumns = GridColumnsRef();
 
   bool get _pendingTab => _tabs.index == 0;
   bool get _downloadedTab => _tabs.index == 1;
@@ -62,11 +63,21 @@ class _DownloadsPageState extends State<DownloadsPage>
   @override
   void initState() {
     super.initState();
-    widget.downloads.refresh();
+    widget.downloads.watch();
+  }
+
+  @override
+  void didUpdateWidget(DownloadsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.downloads != widget.downloads) {
+      oldWidget.downloads.unwatch();
+      widget.downloads.watch();
+    }
   }
 
   @override
   void dispose() {
+    widget.downloads.unwatch();
     _tabs.dispose();
     super.dispose();
   }
@@ -96,9 +107,9 @@ class _DownloadsPageState extends State<DownloadsPage>
   }
 
   void _control(DownloadJob job) => _run(
-    () =>
-        AppScope.of(context).repository
-            .controlDownloads(job.active ? 'pause' : 'resume', id: job.id),
+    () => AppScope.of(
+      context,
+    ).repository.controlDownloads(job.active ? 'pause' : 'resume', id: job.id),
   );
 
   void _controlAll(String command, List<DownloadJob> jobs) => _run(() async {
@@ -730,15 +741,6 @@ class _DownloadsPageState extends State<DownloadsPage>
     );
   }
 
-  (int, double, double) _grid(BuildContext context, double width) {
-    if (AppScope.formFactorOf(context) == FormFactor.phone) return (3, 10, 20);
-    final desktop = AppScope.formFactorOf(context) == FormFactor.window;
-    final minimum = desktop ? 140.0 : 120.0;
-    final gap = desktop ? 18.0 : 16.0;
-    final columns = ((width + gap) / (minimum + gap)).floor().clamp(1, 99);
-    return (columns, gap, desktop ? 22 : 20);
-  }
-
   Widget _downloadedGrid(BuildContext context, _View view) => FadeSwitcher(
     scale: true,
     child: KeyedSubtree(
@@ -758,56 +760,50 @@ class _DownloadsPageState extends State<DownloadsPage>
     final inset = AppScope.formFactorOf(context) == FormFactor.phone
         ? 16.0
         : 24.0;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth - inset * 2;
-        final (columns, gap, runGap) = _grid(context, width);
-        final tile = (width - gap * (columns - 1)) / columns;
-        return GridView.builder(
-          padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: gap,
-            mainAxisSpacing: runGap,
-            mainAxisExtent: ProgressPoster.extentFor(context, tile),
+    return GridView.builder(
+      padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
+      gridDelegate: AdaptivePosterGridDelegate.progress(
+        context,
+        columnsRef: _gridColumns,
+      ),
+      itemCount: view.downloaded.length,
+      itemBuilder: (context, index) {
+        final item = view.downloaded[index];
+        return Focus(
+          key: ValueKey(item.drama.id),
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (_, event) => wrapGridRow(
+            index,
+            _gridColumns.value,
+            view.downloaded.length,
+            event,
           ),
-          itemCount: view.downloaded.length,
-          itemBuilder: (context, index) {
-            final item = view.downloaded[index];
-            return Focus(
-              key: ValueKey(item.drama.id),
-              canRequestFocus: false,
-              skipTraversal: true,
-              onKeyEvent: (_, event) =>
-                  wrapGridRow(index, columns, view.downloaded.length, event),
-              child: ProgressPoster(
-                drama: item.drama,
-                width: tile,
-                progress: null,
-                caption: tr('{0} 集 · {1}', [
-                  item.episodes.length,
-                  formatBytes(item.bytes),
-                ]),
-                tag: SourceSite.byId(item.drama.source).name,
-                badge: item.pending > 0 ? tr('{0} 集下载中', [item.pending]) : null,
-                selected: view.selection?.contains(item.drama.id),
-                onTap: view.selection != null
-                    ? () => _toggle(item.drama.id)
-                    : () => openPage<void>(
-                        context,
-                        (_) => DownloadedDramaPage(
-                          store: widget.store,
-                          downloads: widget.downloads,
-                          merges: widget.merges,
-                          drama: item.drama,
-                        ),
-                      ),
-                onMore: view.selection == null
-                    ? () => setState(() => _selection = {item.drama.id})
-                    : null,
-              ),
-            );
-          },
+          child: ProgressPoster(
+            drama: item.drama,
+            progress: null,
+            caption: tr('{0} 集 · {1}', [
+              item.episodes.length,
+              formatBytes(item.bytes),
+            ]),
+            tag: SourceSite.byId(item.drama.source).name,
+            badge: item.pending > 0 ? tr('{0} 集下载中', [item.pending]) : null,
+            selected: view.selection?.contains(item.drama.id),
+            onTap: view.selection != null
+                ? () => _toggle(item.drama.id)
+                : () => openPage<void>(
+                    context,
+                    (_) => DownloadedDramaPage(
+                      store: widget.store,
+                      downloads: widget.downloads,
+                      merges: widget.merges,
+                      drama: item.drama,
+                    ),
+                  ),
+            onMore: view.selection == null
+                ? () => setState(() => _selection = {item.drama.id})
+                : null,
+          ),
         );
       },
     );
