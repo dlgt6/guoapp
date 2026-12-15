@@ -1752,7 +1752,6 @@ class _TelevisionEpisodesDialogState extends State<_TelevisionEpisodesDialog> {
                         selecting: false,
                         selected: const {},
                         touch: false,
-                        initialFocus: true,
                         onSelectionChanged: () {},
                         onPick: (index) {
                           Navigator.of(context).pop();
