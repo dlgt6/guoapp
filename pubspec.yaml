@@ -53,6 +53,8 @@ flutter:
   config:
     enable-swift-package-manager: false
   uses-material-design: true
+  shaders:
+    - shaders/dock_glass.frag
   assets:
     - assets/danmaku_emoji/
     - assets/licenses/
