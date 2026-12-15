@@ -202,42 +202,75 @@ void main() {
     expect(repository.cancellations, 3);
   });
 
-  test(
-    'unsupported plans make no requests; local plans with danmaku load',
-    () async {
-      final repository = _DanmakuRepository();
-      final controller = DanmakuController(repository);
-      addTearDown(controller.dispose);
-      for (final plan in [
-        const PlaybackPlan(url: 'file:///synthetic.mp4', local: true),
-        const PlaybackPlan(
-          url: 'https://media.example.test/other.mp4',
-          session: 'other',
-        ),
-      ]) {
-        controller.setPlan(plan);
-        _update(controller);
-        expect(controller.visible, isFalse);
-      }
-      await _flush();
-      expect(repository.calls, isEmpty);
+  test('local playback loads danmaku and retries after a failure', () async {
+    final repository = _DanmakuRepository()..hold = true;
+    final controller = DanmakuController(repository);
+    addTearDown(controller.dispose);
+    const plan = PlaybackPlan(
+      url: 'file:///synthetic.mp4',
+      local: true,
+      session: 'local',
+      danmakuId: '1001',
+    );
 
-      controller.setPlan(
-        const PlaybackPlan(
-          url: 'file:///synthetic.mp4',
-          local: true,
-          session: 'local',
-          danmakuId: '1001',
-          danmakuLocal: true,
-        ),
-      );
+    controller.setPlan(plan);
+    controller.setEnabled(false);
+    _update(controller);
+    expect(repository.calls, isEmpty);
+
+    controller.setEnabled(true);
+    final first = repository.calls.single;
+    expect(first.plan, same(plan));
+    first.result.completeError(StateError('offline'));
+    await _flush();
+    expect(controller.canRetry, isTrue);
+    expect(controller.items, isEmpty);
+
+    controller.retry();
+    expect(repository.calls, hasLength(2));
+    final retry = repository.calls.last;
+    retry.result.complete(_DanmakuRepository.page(retry));
+    await _flush();
+    expect(controller.items, isNotEmpty);
+    expect(controller.canRetry, isFalse);
+  });
+
+  test('unsupported plans make no requests; local plans with danmaku load', () async {
+    final repository = _DanmakuRepository();
+    final controller = DanmakuController(repository);
+    addTearDown(controller.dispose);
+    for (final plan in [
+      const PlaybackPlan(
+        url: 'file:///synthetic.mp4',
+        local: true,
+      ),
+      const PlaybackPlan(
+        url: 'https://media.example.test/other.mp4',
+        session: 'other',
+      ),
+    ]) {
+      controller.setPlan(plan);
       _update(controller);
-      await _flush();
-      expect(controller.visible, isTrue);
-      expect(repository.calls, hasLength(1));
-      expect(controller.status, '已载入 1 条离线弹幕');
-    },
-  );
+      expect(controller.visible, isFalse);
+    }
+    await _flush();
+    expect(repository.calls, isEmpty);
+
+    controller.setPlan(
+      const PlaybackPlan(
+        url: 'file:///synthetic.mp4',
+        local: true,
+        session: 'local',
+        danmakuId: '1001',
+        danmakuLocal: true,
+      ),
+    );
+    _update(controller);
+    await _flush();
+    expect(controller.visible, isTrue);
+    expect(repository.calls, hasLength(1));
+    expect(controller.status, '已载入 1 条离线弹幕');
+  });
 
   test(
     'pausing and buffering stop motion; background cancels loading',
@@ -379,66 +412,58 @@ void main() {
     expect(controller.status, '已载入 1 条弹幕');
   });
 
-  test(
-    'repeated text within the merge window collapses into one entry',
-    () async {
-      final repository = _DanmakuRepository()
-        ..response = (request) => DanmakuPage(
-          episodeId: request.plan.danmakuId,
-          startMs: request.startMs,
-          nextMs: request.startMs + danmakuWindowMs,
-          items: [
-            DanmakuItem(id: 'a', text: '爷青回', timeMs: request.startMs),
-            DanmakuItem(id: 'b', text: '爷青回', timeMs: request.startMs + 3000),
-            DanmakuItem(id: 'c', text: '前排放板凳', timeMs: request.startMs + 4000),
-            DanmakuItem(id: 'd', text: '爷青回', timeMs: request.startMs + 8000),
-            DanmakuItem(id: 'e', text: '爷青回', timeMs: request.startMs + 12000),
-          ],
-        );
-      final controller = _open(repository)..setMergeWindow(DanmakuMerge.ten);
-      _update(controller);
-      await _flush();
-      expect(controller.items.map((item) => item.text), [
-        '爷青回',
-        '前排放板凳',
-        '爷青回',
-      ]);
-      expect(controller.items.map((item) => item.count), [3, 1, 1]);
-      expect(controller.items.first.timeMs, 0);
-      expect(controller.items.first.id, 'a#3');
-      expect(controller.itemCount, 5);
-      expect(controller.status, '已载入 5 条弹幕');
-    },
-  );
+  test('repeated text within the merge window collapses into one entry',
+      () async {
+    final repository = _DanmakuRepository()
+      ..response = (request) => DanmakuPage(
+        episodeId: request.plan.danmakuId,
+        startMs: request.startMs,
+        nextMs: request.startMs + danmakuWindowMs,
+        items: [
+          DanmakuItem(id: 'a', text: '爷青回', timeMs: request.startMs),
+          DanmakuItem(id: 'b', text: '爷青回', timeMs: request.startMs + 3000),
+          DanmakuItem(id: 'c', text: '前排放板凳', timeMs: request.startMs + 4000),
+          DanmakuItem(id: 'd', text: '爷青回', timeMs: request.startMs + 8000),
+          DanmakuItem(id: 'e', text: '爷青回', timeMs: request.startMs + 12000),
+        ],
+      );
+    final controller = _open(repository)..setMergeWindow(DanmakuMerge.ten);
+    _update(controller);
+    await _flush();
+    expect(controller.items.map((item) => item.text), ['爷青回', '前排放板凳', '爷青回']);
+    expect(controller.items.map((item) => item.count), [3, 1, 1]);
+    expect(controller.items.first.timeMs, 0);
+    expect(controller.items.first.id, 'a#3');
+    expect(controller.itemCount, 5);
+    expect(controller.status, '已载入 5 条弹幕');
+  });
 
-  test(
-    'the merge window applies to the whole span and can be switched off',
-    () async {
-      final repository = _DanmakuRepository()
-        ..response = (request) => DanmakuPage(
-          episodeId: request.plan.danmakuId,
-          startMs: request.startMs,
-          nextMs: request.startMs + danmakuWindowMs,
-          items: [
-            DanmakuItem(id: 'a', text: '好家伙', timeMs: request.startMs),
-            DanmakuItem(id: 'b', text: '好家伙', timeMs: request.startMs + 6000),
-            DanmakuItem(id: 'c', text: '好家伙', timeMs: request.startMs + 26000),
-          ],
-        );
-      final controller = _open(repository)..setMergeWindow(DanmakuMerge.thirty);
-      _update(controller);
-      await _flush();
-      expect(controller.items.map((item) => item.count), [3]);
+  test('the merge window applies to the whole span and can be switched off',
+      () async {
+    final repository = _DanmakuRepository()
+      ..response = (request) => DanmakuPage(
+        episodeId: request.plan.danmakuId,
+        startMs: request.startMs,
+        nextMs: request.startMs + danmakuWindowMs,
+        items: [
+          DanmakuItem(id: 'a', text: '好家伙', timeMs: request.startMs),
+          DanmakuItem(id: 'b', text: '好家伙', timeMs: request.startMs + 6000),
+          DanmakuItem(id: 'c', text: '好家伙', timeMs: request.startMs + 26000),
+        ],
+      );
+    final controller = _open(repository)..setMergeWindow(DanmakuMerge.thirty);
+    _update(controller);
+    await _flush();
+    expect(controller.items.map((item) => item.count), [3]);
 
-      controller.setMergeWindow(DanmakuMerge.ten);
-      expect(controller.items.map((item) => item.count), [2, 1]);
-      expect(controller.items.map((item) => item.text), ['好家伙', '好家伙']);
+    controller.setMergeWindow(DanmakuMerge.ten);
+    expect(controller.items.map((item) => item.count), [2, 1]);
+    expect(controller.items.map((item) => item.text), ['好家伙', '好家伙']);
 
-      controller.setMergeWindow(DanmakuMerge.off);
-      expect(controller.items, hasLength(3));
-      expect(controller.items.map((item) => item.id), ['a', 'b', 'c']);
-    },
-  );
+    controller.setMergeWindow(DanmakuMerge.off);
+    expect(controller.items, hasLength(3));
+    expect(controller.items.map((item) => item.id), ['a', 'b', 'c']);
+  });
 
   test('identical blocked words do not reload the layout', () async {
     final controller = _open(_DanmakuRepository());
@@ -449,4 +474,93 @@ void main() {
     controller.setBlockedWords(const ['剧透']);
     expect(controller.dataRevision, revision);
   });
+
+  test(
+    'disabled controller ignores progress ticks and resumes cleanly at latest state',
+    () async {
+      var now = DateTime(2026);
+      final repository = _DanmakuRepository();
+      final controller = _open(repository, now: () => now)..setEnabled(false);
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      final initialMotion = controller.motionRevision;
+
+      for (var i = 1; i <= 20; i++) {
+        now = now.add(const Duration(milliseconds: 250));
+        _update(
+          controller,
+          position: 60000 + i * 250,
+          duration: 180000,
+          speed: 1.5,
+        );
+      }
+
+      expect(notifications, 0);
+      expect(controller.motionRevision, initialMotion);
+      expect(repository.calls, isEmpty);
+      expect(controller.positionMs, 65000);
+      expect(controller.durationMs, 180000);
+      expect(controller.rate, 1.5);
+
+      controller.setEnabled(true);
+      await _flush();
+      expect(notifications, greaterThan(0));
+      expect(controller.visible, isTrue);
+      expect(controller.moving, isTrue);
+      expect(controller.motionRevision, initialMotion + 1);
+      expect(repository.calls, hasLength(1));
+      expect(repository.calls.single.startMs, 60000);
+      expect(controller.items, isNotEmpty);
+    },
+  );
+
+  test(
+    'unsupported and hidden states skip redundant notifications and drift resets',
+    () async {
+      var now = DateTime(2026);
+      final repository = _DanmakuRepository();
+      final controller = DanmakuController(repository, now: () => now);
+      addTearDown(controller.dispose);
+      controller.setPlan(
+        const PlaybackPlan(
+          url: 'https://media.example.test/no-danmaku.mp4',
+          session: 'plain',
+        ),
+      );
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      final unsupportedMotion = controller.motionRevision;
+
+      for (var i = 1; i <= 10; i++) {
+        now = now.add(const Duration(milliseconds: 250));
+        _update(controller, position: i * 250);
+      }
+      expect(notifications, 0);
+      expect(controller.motionRevision, unsupportedMotion);
+
+      controller.setPlan(_plan);
+      _update(controller, position: 1000);
+      await _flush();
+      expect(controller.visible, isTrue);
+
+      notifications = 0;
+      _update(controller, position: 1250, foreground: false);
+      expect(controller.visible, isFalse);
+      expect(notifications, 1);
+      final hiddenMotion = controller.motionRevision;
+
+      notifications = 0;
+      for (var i = 1; i <= 12; i++) {
+        now = now.add(const Duration(milliseconds: 250));
+        _update(controller, position: 1250 + i * 250, foreground: false);
+      }
+      expect(notifications, 0);
+      expect(controller.motionRevision, hiddenMotion);
+
+      _update(controller, position: 4250, foreground: true);
+      expect(controller.visible, isTrue);
+      expect(notifications, 1);
+      expect(controller.motionRevision, hiddenMotion + 1);
+    },
+  );
 }

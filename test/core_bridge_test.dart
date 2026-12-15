@@ -33,6 +33,24 @@ Matcher _failure(Object message) => throwsA(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('native rate limits retain the retry instant and error details', () {
+    final failure = AppFailure.fromNative({
+      'ok': false,
+      'error': '站源限流',
+      'code': 'source_blocked',
+      'retryAt': '2026-12-01T08:00:01.123456789+08:00',
+    });
+    expect(failure.message, '站源限流');
+    expect(failure.code, 'source_blocked');
+    expect(failure.retryAt, DateTime.utc(2026, 12, 1, 0, 0, 1, 123, 456));
+    for (final response in <Map<String, dynamic>>[
+      {'error': '旧版核心错误'},
+      {'retryAt': 'invalid'},
+    ]) {
+      expect(AppFailure.fromNative(response).retryAt, isNull);
+    }
+  });
+
   test('sources outside this edition never reach the native core', () async {
     final repository = NativeRepository(background: true);
     for (final source in [
@@ -148,5 +166,79 @@ void main() {
     ]) {
       await expectLater(request(), _failure('仅管理员可登录或退出站源账号'));
     }
+  });
+
+  test('guest auto-login skips captcha when source does not declare slider', () async {
+    final calls = <Map<String, dynamic>>[];
+    const deviceId = '0123456789abcdef0123456789abcdef';
+    final repository = NativeRepository(
+      nativeRequest: (body) async {
+        final req = jsonDecode(body) as Map<String, dynamic>;
+        calls.add(req);
+        if (req['action'] == 'installId') {
+          return {'ok': true, 'data': {'id': deviceId}};
+        }
+        if (req['action'] == 'sourceAccount') {
+          final command = req['command'];
+          if (command == null) {
+            return {'ok': true, 'data': {'loggedIn': false, 'guest': true}};
+          }
+          if (command == 'register') {
+            final account = req['account'] as Map<String, dynamic>;
+            expect(account['identifier'], deviceId);
+            expect(account['password'], deviceId);
+            expect(account.containsKey('captchaId'), isFalse);
+            return {
+              'ok': true,
+              'data': {'loggedIn': true, 'guest': true, 'name': '游客'},
+            };
+          }
+        }
+        fail('unexpected request: $req');
+      },
+    );
+
+    final account = await repository.ensureGuestSourceAccount('huangdou');
+    expect(account.loggedIn, isTrue);
+    expect(account.name, '游客');
+    expect(
+      calls.map((c) => '${c['action']}:${c['command'] ?? ''}'),
+      ['sourceAccount:', 'installId:', 'sourceAccount:register'],
+    );
+  });
+
+  test('guest auto-login without captcha falls back to login when account exists', () async {
+    final commands = <String>[];
+    const deviceId = 'fedcba9876543210fedcba9876543210';
+    final repository = NativeRepository(
+      nativeRequest: (body) async {
+        final req = jsonDecode(body) as Map<String, dynamic>;
+        if (req['action'] == 'installId') {
+          return {'ok': true, 'data': {'id': deviceId}};
+        }
+        if (req['action'] == 'sourceAccount') {
+          final command = (req['command'] as String?) ?? '';
+          commands.add(command);
+          if (command == '') {
+            return {'ok': true, 'data': {'loggedIn': false, 'guest': true}};
+          }
+          if (command == 'register') {
+            return {'ok': false, 'error': '账号已存在'};
+          }
+          if (command == 'login') {
+            return {
+              'ok': true,
+              'data': {'loggedIn': true, 'guest': true, 'name': '老设备'},
+            };
+          }
+        }
+        fail('unexpected request: $req');
+      },
+    );
+
+    final account = await repository.ensureGuestSourceAccount('huangdou');
+    expect(account.loggedIn, isTrue);
+    expect(account.name, '老设备');
+    expect(commands, ['', 'register', 'login']);
   });
 }

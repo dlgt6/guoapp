@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:duanju_app/drama_skip_range.dart';
 import 'package:duanju_app/follow_state.dart';
 import 'package:duanju_app/local_files.dart';
 import 'package:duanju_app/local_profiles.dart';
@@ -19,6 +20,7 @@ class _FailingFiles extends LocalFiles {
   _FailingFiles(super.root);
   String failure = '';
   int writes = 0;
+  final flushes = <bool>[];
   bool unreadable = false;
 
   @override
@@ -28,16 +30,17 @@ class _FailingFiles extends LocalFiles {
   }
 
   @override
-  Future<void> persist(File file, String content) async {
+  Future<void> persist(File file, String content, {bool flush = true}) async {
     writes++;
+    flushes.add(flush);
     switch (failure) {
       case 'throw':
         throw const FileSystemException('写入失败');
       case 'after':
-        await super.persist(file, content);
+        await super.persist(file, content, flush: flush);
         throw const FileSystemException('写入后确认失败');
     }
-    return super.persist(file, content);
+    return super.persist(file, content, flush: flush);
   }
 }
 
@@ -86,7 +89,6 @@ void main() {
         }),
         'themeColor': 'teal',
         'followSystemColor': false,
-        'autoExport': true,
         'checkUpdates': false,
         'sideBarExpanded': false,
         'followChecks.default': jsonEncode({
@@ -127,17 +129,28 @@ void main() {
       expect(restarted.autoExport, isTrue);
     });
 
+    test('standalone auto export overrides an older snapshot value', () async {
+      final store = await _open({
+        LocalSnapshot.storageKey: _snapshot({'autoExport': true}),
+        'autoExport': false,
+      });
+      expect(store.configurationError, isNull);
+      expect((await restartStore(store)).autoExport, isFalse);
+    });
+
     test('records saved before the snapshot move into files', () async {
       final store = await _open({
         'favorites': jsonEncode([first.toJson()]),
         'history': jsonEncode([watching(first, episode: 3).toJson()]),
         'themeMode': 'dark',
+        'autoExport': true,
         'plugin_secret': 'not-ours',
       });
       expect(store.configurationError, isNull);
       expect(store.favorites.single.id, first.id);
       expect(store.watched(first.id)?.episode, 3);
       expect(store.themeMode, 'dark');
+      expect(store.autoExport, isTrue);
       expect(store.preferences.getKeys(), {'plugin_secret'});
 
       await store.toggleFavorite(second);
@@ -319,12 +332,11 @@ void main() {
       final store = await _open();
       await store.toggleFavorite(first);
       final favorites = _file(store, 'users/default/favorites.json');
-      final states = _file(store, 'users/default/followStates.json');
-      final before = (favorites.lastModifiedSync(), states.lastModifiedSync());
+      final before = favorites.lastModifiedSync();
 
       await store.saveWatch(watching(first, position: 15));
       await store.saveWatch(watching(first, position: 20));
-      expect((favorites.lastModifiedSync(), states.lastModifiedSync()), before);
+      expect(favorites.lastModifiedSync(), before);
       expect(store.watched(first.id)?.position, 20);
     });
   });
@@ -364,6 +376,35 @@ void main() {
       });
     }
 
+    test(
+      'failed removal preserves unread episodes from legacy split files',
+      () async {
+        final files = _FailingFiles(temporaryFiles().root);
+        final store = await launch(files);
+        await files.write('users/default/favorites.json', [first.toJson()]);
+        await files.write('users/default/followStates.json', {
+          first.id: {'knownEpisodes': 90, 'readEpisodes': 80},
+        });
+        await store.reload();
+        for (final remove in [
+          () => store.toggleFavorite(first),
+          () => store.removeFavorites({first.id}),
+        ]) {
+          files.failure = 'after';
+          await expectLater(remove(), throwsStateError);
+          files.failure = '';
+          for (final current in [store, await restartStore(store)]) {
+            expect(current.isFavorite(first.id), isTrue);
+            expect(current.following(first.id)?.newEpisodes, 10);
+          }
+        }
+        await store.markUpdatesRead(first.id);
+        expect((await restartStore(store)).following(first.id)?.newEpisodes, 0);
+        await store.removeFavorites({first.id});
+        expect((await restartStore(store)).favorites, isEmpty);
+      },
+    );
+
     test('a failed backup import keeps every old record', () async {
       final files = _FailingFiles(temporaryFiles().root);
       final store = await launch(files);
@@ -398,6 +439,7 @@ void main() {
       await store.setThemeColor(ThemeColor.violet);
       await store.setAutoExport(true);
       await store.setShareUsage(false);
+      await store.setHistoryTab(false);
       final backup = await store.exportBackup();
       expect(backup, isNot(contains('stays-local')));
 
@@ -408,6 +450,7 @@ void main() {
       await store.setThemeColor(ThemeColor.blue);
       await store.setAutoExport(false);
       await store.setShareUsage(true);
+      await store.setHistoryTab(true);
       await store.importBackup(backup);
 
       final restarted = await restartStore(store);
@@ -418,6 +461,7 @@ void main() {
       expect(restarted.themeColor, ThemeColor.violet);
       expect(restarted.autoExport, isTrue);
       expect(restarted.shareUsage, isFalse);
+      expect(restarted.historyTab, isFalse);
       expect(restarted.preferences.getString('plugin_secret'), 'stays-local');
     });
 
@@ -643,7 +687,8 @@ void main() {
       final dump = jsonEncode(await store.files.dump());
       expect(dump, isNot(contains('lanRecords')));
       expect(dump, isNot(contains('lanSettings')));
-      final states = _read(store, 'users/default/followStates.json') as Map;
+      final collection = _read(store, 'users/default/favorites.json') as Map;
+      final states = collection['followStates'] as Map;
       expect(states[first.id], {'knownEpisodes': 90, 'readEpisodes': 90});
       expect(
         (await restartStore(store)).following(first.id)?.hasUpdates,
@@ -750,6 +795,79 @@ void main() {
       expect(notified, 5);
       expect((await restartStore(store)).watched(first.id)?.position, 15);
     });
+
+    test('quiet watch saves skip fsync while critical saves flush', () async {
+      final files = _FailingFiles(temporaryFiles().root);
+      final store = await openStore(const {}, null, files);
+      files.flushes.clear();
+
+      await store.saveWatch(watching(first, position: 15), quiet: true);
+      expect(files.flushes, [false]);
+      expect((await restartStore(store)).watched(first.id)?.position, 15);
+
+      await store.saveWatch(watching(first, position: 25), quiet: false);
+      expect(files.flushes, [false, true]);
+
+      await store.toggleFavorite(first);
+      expect(files.flushes.last, isTrue);
+
+      await store.setThemeMode('dark');
+      expect(files.flushes.last, isTrue);
+    });
+
+    test(
+      'quiet watch saves detect drama and follow updates without jsonEncode',
+      () async {
+        final store = await _open();
+        await store.toggleFavorite(first);
+        var notified = 0;
+        store.addListener(() => notified++);
+
+        await store.saveWatch(watching(first, position: 10), quiet: true);
+        expect(notified, 1);
+
+        await store.saveWatch(watching(first, position: 20), quiet: true);
+        expect(notified, 1);
+
+        final updated = Drama(
+          id: first.id,
+          source: first.source,
+          title: first.title,
+          episodes: 85,
+          tags: const ['热播'],
+        );
+        await store.saveWatch(watching(updated, position: 30), quiet: true);
+        expect(notified, 2);
+        expect(store.favorites.single.tags, ['热播']);
+        expect(store.following(first.id)?.newEpisodes, 5);
+      },
+    );
+
+    test('refreshDramas merges duplicate ids in one batch without losing earlier fields', () async {
+      final store = await _open();
+      await store.toggleFavorite(first);
+      await store.saveWatch(watching(first));
+
+      await store.refreshDramas([
+        Drama(
+          id: first.id,
+          source: first.source,
+          title: first.title,
+          cover: 'https://example.com/new-cover.jpg',
+        ),
+        Drama(
+          id: first.id,
+          source: first.source,
+          title: first.title,
+          episodes: 99,
+        ),
+      ]);
+
+      expect(store.favorites.single.cover, 'https://example.com/new-cover.jpg');
+      expect(store.favorites.single.episodes, 99);
+      expect(store.watched(first.id)?.drama.cover, 'https://example.com/new-cover.jpg');
+      expect(store.watched(first.id)?.drama.episodes, 99);
+    });
   });
 
   test('a recent search can be forgotten on its own', () async {
@@ -787,6 +905,20 @@ void main() {
     );
   });
 
+  test('WebDAV snapshot keeps combined favorites after restart', () async {
+    final store = await _open();
+    await store.toggleFavorite(first);
+    final snapshot = await store.exportSyncSnapshot();
+    await store.toggleFavorite(first);
+    expect(store.favorites, isEmpty);
+    expect(await store.applySyncSnapshot(snapshot, epoch: store.profileEpoch), isTrue);
+    final restarted = await restartStore(store);
+    expect(restarted.favorites.single.id, first.id);
+    expect(restarted.following(first.id), isNotNull);
+    final restored = await restarted.exportSyncSnapshot();
+    expect(restored.followStates[first.id]?.toJson(), snapshot.followStates[first.id]?.toJson());
+  });
+
   test('erasing all data clears preferences and blocks later writes', () async {
     final store = await _open({'plugin_secret': 'gone'});
     final leftover = await store.eraseAll(() async {
@@ -797,5 +929,118 @@ void main() {
     expect(store.preferences.getKeys(), isEmpty);
     await store.setCheckUpdates(false);
     expect(store.files.root.existsSync(), isFalse);
+  });
+
+  group('drama skip ranges', () {
+    test('reads, writes, clears and persists per drama', () async {
+      final store = await _open();
+      expect(store.dramaSkip(first.id), DramaSkipRange.none);
+
+      const range = DramaSkipRange(introSeconds: 85, outroSeconds: 110);
+      await store.setDramaSkip(first.id, range, source: first.source);
+      await store.setDramaSkip(
+        second.id,
+        const DramaSkipRange(introSeconds: 30),
+        source: second.source,
+      );
+
+      expect(store.dramaSkip(first.id), range);
+      expect(
+        store.dramaSkip(second.id),
+        const DramaSkipRange(introSeconds: 30),
+      );
+
+      final restarted = await restartStore(store);
+      expect(restarted.dramaSkip(first.id), range);
+      expect(
+        restarted.dramaSkip(second.id),
+        const DramaSkipRange(introSeconds: 30),
+      );
+
+      await restarted.setDramaSkip(first.id, DramaSkipRange.none);
+      expect(restarted.dramaSkip(first.id), DramaSkipRange.none);
+      final settings = _read(restarted, 'users/default/settings.json') as Map;
+      final rawSkips = settings['dramaSkips'] as Map;
+      expect(rawSkips.containsKey(first.id), isFalse);
+      expect(rawSkips.containsKey(second.id), isTrue);
+    });
+
+    test('evicts oldest entries beyond max LRU capacity', () async {
+      final store = await _open();
+      final total = dramaSkipMaxEntries + 5;
+      for (var i = 0; i < total; i++) {
+        await store.setDramaSkip(
+          'drama-$i',
+          const DramaSkipRange(introSeconds: 15),
+        );
+      }
+      expect(store.dramaSkip('drama-0'), DramaSkipRange.none);
+      expect(store.dramaSkip('drama-4'), DramaSkipRange.none);
+      expect(
+        store.dramaSkip('drama-5'),
+        const DramaSkipRange(introSeconds: 15),
+      );
+      expect(
+        store.dramaSkip('drama-${total - 1}'),
+        const DramaSkipRange(introSeconds: 15),
+      );
+      final settings = _read(store, 'users/default/settings.json') as Map;
+      expect((settings['dramaSkips'] as Map).length, dramaSkipMaxEntries);
+    });
+
+    test('does not persist drama skip ranges during incognito mode', () async {
+      final store = await _open();
+      await store.setIncognitoBrowse('all');
+      await store.setDramaSkip(
+        first.id,
+        const DramaSkipRange(introSeconds: 45, outroSeconds: 60),
+        source: first.source,
+      );
+      expect(store.dramaSkip(first.id), DramaSkipRange.none);
+      final restarted = await restartStore(store);
+      expect(restarted.dramaSkip(first.id), DramaSkipRange.none);
+    });
+
+    test('exports, validates, restores and keeps legacy backups compatible', () async {
+      final store = await _open();
+      const range = DramaSkipRange(introSeconds: 90, outroSeconds: 120);
+      await store.setDramaSkip(first.id, range);
+
+      final exported = await store.exportBackup();
+      final decoded = jsonDecode(exported) as Map<String, dynamic>;
+      final library =
+          (decoded['libraries'] as Map<String, dynamic>)['default']
+              as Map<String, dynamic>;
+      expect(library['dramaSkips'], {
+        first.id: {'intro': 90, 'outro': 120},
+      });
+
+      await store.setDramaSkip(first.id, DramaSkipRange.none);
+      expect(store.dramaSkip(first.id), DramaSkipRange.none);
+      await store.importBackup(exported);
+      expect(store.dramaSkip(first.id), range);
+
+      final legacy = jsonDecode(exported) as Map<String, dynamic>;
+      ((legacy['libraries'] as Map)['default'] as Map).remove('dramaSkips');
+      await store.importBackup(jsonEncode(legacy));
+      expect(store.dramaSkip(first.id), DramaSkipRange.none);
+
+      final invalidValue = jsonDecode(exported) as Map<String, dynamic>;
+      ((invalidValue['libraries'] as Map)['default'] as Map)['dramaSkips'] = {
+        first.id: {'intro': dramaSkipMaxSeconds + 1, 'outro': 0},
+      };
+      await expectLater(
+        store.importBackup(jsonEncode(invalidValue)),
+        throwsFormatException,
+      );
+
+      final invalidType = jsonDecode(exported) as Map<String, dynamic>;
+      ((invalidType['libraries'] as Map)['default'] as Map)['dramaSkips'] =
+          'not-a-map';
+      await expectLater(
+        store.importBackup(jsonEncode(invalidType)),
+        throwsFormatException,
+      );
+    });
   });
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:duanju_app/core_bridge.dart';
 import 'package:duanju_app/cover_loader.dart';
 import 'package:duanju_app/models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,19 +9,19 @@ import 'support/fakes.dart';
 
 class _CoverRepository extends FakeRepository {
   final started = <String>[];
-  final pending = <String, Completer<String>>{};
+  final pending = <String, Completer<CoverAsset>>{};
 
   @override
-  Future<String> cover(Drama drama, {bool force = false}) {
+  Future<CoverAsset> cover(Drama drama, {bool force = false}) {
     started.add(drama.id);
-    return (pending[drama.id] = Completer<String>()).future;
+    return (pending[drama.id] = Completer<CoverAsset>()).future;
   }
 }
 
 String _id(int index) => 'hongguo:$index';
 
 void main() {
-  testWidgets('covers wait briefly, run six at a time, newest first', (
+  testWidgets('first cover starts at once, burst waits briefly, six at a time', (
     tester,
   ) async {
     final repository = _CoverRepository();
@@ -30,8 +31,9 @@ void main() {
       for (var index = 0; index < 8; index++) index: request(index),
     };
 
+    expect(repository.started, [_id(0)]);
     await tester.pump(const Duration(milliseconds: 100));
-    expect(repository.started, isEmpty);
+    expect(repository.started, [_id(0)]);
     requests[7]!.cancel();
     await tester.pump(const Duration(milliseconds: 60));
     expect(repository.started, [
@@ -43,25 +45,31 @@ void main() {
     await tester.pump(const Duration(milliseconds: 160));
     expect(repository.started, hasLength(6));
 
-    repository.pending[_id(0)]!.complete('/covers/0.jpg');
-    expect(await requests[0]!.file, '/covers/0.jpg');
+    repository.pending[_id(0)]!.complete(
+      const CoverAsset.file('/covers/0.jpg'),
+    );
+    expect((await requests[0]!.asset).path, '/covers/0.jpg');
     await tester.pump();
     expect(repository.started.last, _id(9));
 
     requests[8]!.cancel();
     repository.pending[_id(1)]!.completeError(StateError('失败'));
-    await expectLater(requests[1]!.file, throwsStateError);
+    await expectLater(requests[1]!.asset, throwsStateError);
     await tester.pump();
     expect(repository.started.last, _id(6));
 
-    repository.pending[_id(2)]!.complete('/covers/2.jpg');
+    repository.pending[_id(2)]!.complete(
+      const CoverAsset.file('/covers/2.jpg'),
+    );
     await tester.pump();
     expect(repository.started, hasLength(8));
     expect(repository.started, isNot(contains(_id(7))));
     expect(repository.started, isNot(contains(_id(8))));
 
     for (final completer in repository.pending.values) {
-      if (!completer.isCompleted) completer.complete('');
+      if (!completer.isCompleted) {
+        completer.complete(const CoverAsset.file(''));
+      }
     }
     await tester.pump();
   });
