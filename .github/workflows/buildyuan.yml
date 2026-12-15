@@ -1,4 +1,4 @@
-name: Build app packages
+name: Build app packages yuan
 
 on:
   workflow_dispatch:
