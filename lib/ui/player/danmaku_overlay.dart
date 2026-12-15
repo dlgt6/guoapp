@@ -79,10 +79,30 @@ List<DanmakuFlight> planDanmaku(
   return flights;
 }
 
+const _colorfulPalette = [
+  Color(0xFFFFFFFF),
+  Color(0xFFFF5252),
+  Color(0xFFFFEB3B),
+  Color(0xFF69F0AE),
+  Color(0xFF40C4FF),
+  Color(0xFFE040FB),
+  Color(0xFFFFAB40),
+];
+
+Color _danmakuColorFor(DanmakuColorMode mode, Color base, String id) {
+  if (mode != DanmakuColorMode.colorful) return base;
+  var hash = 0;
+  for (final char in id.codeUnits) {
+    hash = (hash * 31 + char) & 0x7FFFFFFF;
+  }
+  return _colorfulPalette[hash % _colorfulPalette.length];
+}
+
 TextStyle danmakuTextStyle({
   required double fontSize,
   required DanmakuStyle style,
   bool stroke = false,
+  Color? color,
 }) {
   final weight = style.bold ? FontWeight.w700 : FontWeight.w500;
   final alpha = style.opacity;
@@ -104,7 +124,7 @@ TextStyle danmakuTextStyle({
     height: 1.2,
     fontWeight: weight,
     fontFamilyFallback: AppTheme.cjkFontFallback,
-    color: style.color.withValues(alpha: alpha),
+    color: (color ?? style.color).withValues(alpha: alpha),
     shadows: style.hasShadow
         ? [
             Shadow(
@@ -897,11 +917,29 @@ class _RenderDanmakuCanvas extends RenderBox {
     final fillSpans = <InlineSpan>[];
     final strokeStyle = _outline;
     final strokeSpans = strokeStyle != null ? <InlineSpan>[] : null;
+
+    // 颜色模式：彩色按弹幕 id 取色板颜色；渐变用左到右的渐变着色。
+    final colorMode = _style.colorMode;
+    final fillStyle = colorMode == DanmakuColorMode.colorful
+        ? danmakuTextStyle(
+            fontSize: _fontSize,
+            style: _style,
+            color: _danmakuColorFor(colorMode, _style.color, flight.item.id),
+          )
+        : _fill;
+    final gradient = colorMode == DanmakuColorMode.gradient
+        ? LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [_style.color, Colors.cyanAccent],
+          )
+        : null;
+
     for (final segment in segments) {
       final text = segment.text;
       if (text != null) {
         if (text.isEmpty) continue;
-        fillSpans.add(TextSpan(text: text, style: _fill));
+        fillSpans.add(TextSpan(text: text, style: fillStyle));
         strokeSpans?.add(TextSpan(text: text, style: strokeStyle));
         continue;
       }
@@ -926,7 +964,7 @@ class _RenderDanmakuCanvas extends RenderBox {
           );
 
     _fillPainter
-      ..text = TextSpan(style: _fill, children: fillSpans)
+      ..text = TextSpan(style: fillStyle, children: fillSpans)
       ..textScaler = _scaler
       ..setPlaceholderDimensions(placeholders)
       ..layout();
@@ -961,7 +999,25 @@ class _RenderDanmakuCanvas extends RenderBox {
     if (strokeSpans != null) {
       _strokePainter.paint(canvas, Offset.zero);
     }
-    _fillPainter.paint(canvas, Offset.zero);
+    if (gradient != null) {
+      // 用文字作为遮罩，把从左到右的渐变着到填充文字上。
+      canvas.saveLayer(
+        Rect.fromLTWH(0, 0, textWidth, textHeight),
+        Paint(),
+      );
+      _fillPainter.paint(canvas, Offset.zero);
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, textWidth, textHeight),
+        Paint()
+          ..shader = gradient.createShader(
+            Rect.fromLTWH(0, 0, textWidth, textHeight),
+          )
+          ..blendMode = BlendMode.srcIn,
+      );
+      canvas.restore();
+    } else {
+      _fillPainter.paint(canvas, Offset.zero);
+    }
 
     var complete = true;
     if (emojiAssets.isNotEmpty) {
@@ -985,7 +1041,7 @@ class _RenderDanmakuCanvas extends RenderBox {
           );
         } else if (_EmojiImageCache.isFailed(asset)) {
           _fallbackPainter
-            ..text = TextSpan(text: '🙂', style: _fill)
+            ..text = TextSpan(text: '🙂', style: fillStyle)
             ..textScaler = _scaler
             ..layout();
           _fallbackPainter.paint(
