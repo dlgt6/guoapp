@@ -29,6 +29,7 @@ class EpisodeGrid extends StatefulWidget {
     this.downloading = const {},
     this.minCellWidth,
     this.inset = 16,
+    this.initialFocus = false,
   });
   final List<Episode> episodes;
   final int current;
@@ -42,6 +43,7 @@ class EpisodeGrid extends StatefulWidget {
   final Set<int> downloading;
   final double? minCellWidth;
   final double inset;
+  final bool initialFocus;
 
   @override
   State<EpisodeGrid> createState() => _EpisodeGridState();
@@ -50,6 +52,11 @@ class EpisodeGrid extends StatefulWidget {
 class _EpisodeGridState extends State<EpisodeGrid> {
   final _scroll = ScrollController();
   final _headerKey = GlobalKey();
+  final _currentFocus = FocusNode(debugLabel: 'episode-current');
+  bool _initialFocused = false;
+  bool _focusPending = false;
+  int _focusAttempts = 0;
+  static const _maxFocusAttempts = 60;
   bool? _dragAdds;
   int _dragAnchor = 0;
   Set<int> _dragBase = const {};
@@ -75,7 +82,28 @@ class _EpisodeGridState extends State<EpisodeGrid> {
   void dispose() {
     _autoScroll?.cancel();
     _scroll.dispose();
+    _currentFocus.dispose();
     super.dispose();
+  }
+
+  /// 网格是懒加载的：打开靠后的集数时，首个 post-frame 回调运行时当前格子
+  /// 尚未构建（reveal 跳转只会再调度一帧）。因此重试直到节点真正挂载，
+  /// 而不是永久丢弃焦点请求。
+  void _scheduleInitialFocus() {
+    if (!mounted || _initialFocused || _focusPending) return;
+    if (!widget.initialFocus || widget.touch) return;
+    _focusPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _focusPending = false;
+      if (!mounted || _initialFocused) return;
+      if (!widget.initialFocus || widget.touch) return;
+      if (_currentFocus.context != null) {
+        _initialFocused = true;
+        _currentFocus.requestFocus();
+        return;
+      }
+      if (_focusAttempts++ < _maxFocusAttempts) _scheduleInitialFocus();
+    });
   }
 
   double get _top => _listTop + (_headerKey.currentContext?.size?.height ?? 0);
@@ -236,6 +264,9 @@ class _EpisodeGridState extends State<EpisodeGrid> {
           (_) => _reveal(animate: animate),
         );
       }
+      if (widget.initialFocus && !widget.touch && !_initialFocused) {
+        _scheduleInitialFocus();
+      }
       final selecting = widget.selecting;
       final rows = SliverFixedExtentList(
         itemExtent: _rowExtent,
@@ -268,6 +299,11 @@ class _EpisodeGridState extends State<EpisodeGrid> {
                                   ? Icons.check_rounded
                                   : widget.downloading.contains(index)
                                   ? Icons.arrow_downward_rounded
+                                  : null,
+                              focusNode: widget.initialFocus &&
+                                      !widget.touch &&
+                                      index == widget.current
+                                  ? _currentFocus
                                   : null,
                               onPressed: _locked(index)
                                   ? null
@@ -341,6 +377,7 @@ class _EpisodeCell extends StatelessWidget {
     required this.selected,
     required this.onPressed,
     this.marker,
+    this.focusNode,
   });
   final Episode episode;
   final bool named;
@@ -349,6 +386,7 @@ class _EpisodeCell extends StatelessWidget {
   final bool? selected;
   final VoidCallback? onPressed;
   final IconData? marker;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -471,6 +509,7 @@ class _EpisodeCell extends StatelessWidget {
               : null,
         ),
         child: InkWell(
+          focusNode: focusNode,
           borderRadius: radius,
           overlayColor: AppTheme.overlay(foreground),
           onTap: onPressed,
