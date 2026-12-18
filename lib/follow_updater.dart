@@ -174,7 +174,9 @@ class FollowUpdater extends ChangeNotifier {
   }
 
   Map<String, String> _seriesRoots(List<Drama> follows) {
-    final parent = <String, String>{for (final drama in follows) drama.id: drama.id};
+    final parent = <String, String>{
+      for (final drama in follows) drama.id: drama.id,
+    };
     String find(String id) {
       final p = parent[id] ?? id;
       if (p == id) return id;
@@ -227,13 +229,10 @@ class FollowUpdater extends ChangeNotifier {
       return detailAt.isBefore(seasonAt) ? detailAt : seasonAt;
     }
 
-    final candidates = <({
-      Drama drama,
-      bool detail,
-      bool seasons,
-      int priority,
-      DateTime at,
-    })>[];
+    final candidates =
+        <
+          ({Drama drama, bool detail, bool seasons, int priority, DateTime at})
+        >[];
     for (final drama in follows) {
       if (store.isIncognito(drama.source)) continue;
       if (source != null && source.isNotEmpty && drama.source != source) {
@@ -304,7 +303,8 @@ class FollowUpdater extends ChangeNotifier {
       snapshots[drama.id] = (
         newEpisodes: state?.newEpisodes ?? 0,
         unreadSeasons: {
-          for (final notice in state?.unreadSeasons ?? const <SeriesSeasonNotice>[])
+          for (final notice
+              in state?.unreadSeasons ?? const <SeriesSeasonNotice>[])
             if (!favoriteIds.contains(notice.id) &&
                 store.watched(notice.id) == null)
               notice.id,

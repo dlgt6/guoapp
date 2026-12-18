@@ -800,9 +800,8 @@ class _DesktopTab extends StatelessWidget {
                       tab.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.titleSmall?.copyWith(color: ink),
+                      style: Theme.of(context).textTheme.titleSmall
+                          ?.copyWith(color: ink),
                     ),
                   ),
                 ],

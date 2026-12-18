@@ -26,10 +26,7 @@ class DockMotion extends ChangeNotifier {
     if (_liquid == value) return;
     _liquid = value;
     if (!_liquid &&
-        (lift != 0 ||
-            stretch != 0 ||
-            _liftSpeed != 0 ||
-            _stretchSpeed != 0)) {
+        (lift != 0 || stretch != 0 || _liftSpeed != 0 || _stretchSpeed != 0)) {
       lift = stretch = _liftSpeed = _stretchSpeed = 0;
       if ((position - _target).abs() < .0005 && _velocity.abs() < .01) {
         _ticker.stop();

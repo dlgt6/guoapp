@@ -147,9 +147,8 @@ class _ModulesPageState extends State<ModulesPage>
 
   void _show(String message, {NoticeKind kind = NoticeKind.info}) {
     if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(noticeBar(message, kind: kind));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(noticeBar(message, kind: kind));
     }
   }
 

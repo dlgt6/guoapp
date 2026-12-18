@@ -317,7 +317,8 @@ class SettingsSection extends StatelessWidget {
                   preferences.preload &&
                   preferences.preopens(television: television),
               onChanged: preferences.preload
-                  ? (value) => savePreferences(preferences.copyWith(preopen: value))
+                  ? (value) =>
+                        savePreferences(preferences.copyWith(preopen: value))
                   : null,
             ),
           ?_editorError(),
@@ -526,8 +527,10 @@ class SettingsSection extends StatelessWidget {
                   : tr('需先开启封面模糊按钮'),
               value: store.blurCoversButton && store.blurAllCovers,
               onChanged: store.blurCoversButton
-                  ? (value) =>
-                        saveSetting(context, () => store.setBlurAllCovers(value))
+                  ? (value) => saveSetting(
+                      context,
+                      () => store.setBlurAllCovers(value),
+                    )
                   : null,
             ),
             ValueTile<String>(

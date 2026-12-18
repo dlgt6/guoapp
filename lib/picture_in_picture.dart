@@ -134,10 +134,12 @@ class PictureInPicture extends ChangeNotifier {
           onAction?.call(action);
         }
       case 'pictureInPictureSeek':
-        if (arguments case {
-          'generation': final int generation,
-          'offset': final int offset,
-        } when _ios) {
+        if (arguments
+            case {
+              'generation': final int generation,
+              'offset': final int offset,
+            }
+            when _ios) {
           final position = await onSeek?.call(
             generation,
             Duration(microseconds: offset),

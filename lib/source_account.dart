@@ -125,9 +125,8 @@ class SliderCaptcha {
 
   factory SliderCaptcha.fromJson(Map<String, dynamic> json) => SliderCaptcha(
     id: json['id'] as String,
-    background: UriData.parse(
-      json['backgroundImage'] as String,
-    ).contentAsBytes(),
+    background: UriData.parse(json['backgroundImage'] as String)
+        .contentAsBytes(),
     template: UriData.parse(json['templateImage'] as String).contentAsBytes(),
     backgroundWidth: json['backgroundWidth'] as int,
     backgroundHeight: json['backgroundHeight'] as int,

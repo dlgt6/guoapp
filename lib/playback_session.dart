@@ -952,9 +952,9 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
-  int captureIntroSeconds() => _effectivePosition(
-    player.state.position,
-  ).inSeconds.clamp(0, dramaSkipMaxSeconds);
+  int captureIntroSeconds() =>
+      _effectivePosition(player.state.position).inSeconds
+          .clamp(0, dramaSkipMaxSeconds);
 
   int? captureOutroSeconds() {
     final duration = player.state.duration;

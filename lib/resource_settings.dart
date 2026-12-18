@@ -108,9 +108,8 @@ class SystemProxyMonitor with WidgetsBindingObserver {
   bool _reading = false;
 
   static Future<Map<String, dynamic>?> _defaultReadProxy() =>
-      const MethodChannel(
-        'duanju/device',
-      ).invokeMapMethod<String, dynamic>('systemProxy');
+      const MethodChannel('duanju/device')
+          .invokeMapMethod<String, dynamic>('systemProxy');
 
   static void start(Future<void> Function(Map<String, dynamic>) update) {
     if (!Platform.isAndroid && !Platform.isIOS && !Platform.isMacOS) return;

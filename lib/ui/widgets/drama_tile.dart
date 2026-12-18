@@ -57,9 +57,8 @@ class _PosterButtonState extends State<_PosterButton> {
             child: DecoratedBox(
               decoration: ShapeDecoration(
                 shape: smoothShape(_coverRadius),
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: layer),
+                color: Theme.of(context).colorScheme.onSurface
+                    .withValues(alpha: layer),
               ),
             ),
           ),

@@ -9,21 +9,18 @@ void main() {
   setUp(installSourceFixture);
   tearDown(() => applyLanguage('zh'));
 
-  test(
-    'generic source account defaults to identifier and password without captcha',
-    () {
-      final account = SourceAccount.fromJson({'loggedIn': false, 'name': ''});
-      expect(account.loggedIn, isFalse);
-      expect(account.usesSliderCaptcha, isFalse);
-      expect(account.registerUrl, isEmpty);
-      expect(account.fields, isEmpty);
-      final fields = account.effectiveFields;
-      expect(fields.map((f) => f.key), ['identifier', 'password']);
-      expect(fields[0].obscure, isFalse);
-      expect(fields[1].obscure, isTrue);
-      expect(fields.every((f) => f.required), isTrue);
-    },
-  );
+  test('generic source account defaults to identifier and password without captcha', () {
+    final account = SourceAccount.fromJson({'loggedIn': false, 'name': ''});
+    expect(account.loggedIn, isFalse);
+    expect(account.usesSliderCaptcha, isFalse);
+    expect(account.registerUrl, isEmpty);
+    expect(account.fields, isEmpty);
+    final fields = account.effectiveFields;
+    expect(fields.map((f) => f.key), ['identifier', 'password']);
+    expect(fields[0].obscure, isFalse);
+    expect(fields[1].obscure, isTrue);
+    expect(fields.every((f) => f.required), isTrue);
+  });
 
   test('parses custom fields, hint, registerUrl and slider captcha', () {
     final account = SourceAccount.fromJson({

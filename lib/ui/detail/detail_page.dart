@@ -254,9 +254,8 @@ class _DetailPageState extends State<DetailPage> {
     final details = _details!;
     await details.load();
     if (!mounted || details.error == null || details.episodes.isEmpty) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(details.error!)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(details.error!)));
   }
 
   double _startAt(int index, {required bool resume}) {
@@ -1520,10 +1519,8 @@ class _DetailPageState extends State<DetailPage> {
               ? Theme.of(context).colorScheme.onPrimary
               : null,
           iconSize: m.buttonIcon,
-          textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-            fontSize: m.buttonText,
-            fontWeight: FontWeight.w700,
-          ),
+          textStyle: Theme.of(context).textTheme.labelLarge
+              ?.copyWith(fontSize: m.buttonText, fontWeight: FontWeight.w700),
         ),
         icon: const Icon(Icons.play_arrow_rounded),
         label: FadeSwitcher(
@@ -1545,10 +1542,8 @@ class _DetailPageState extends State<DetailPage> {
       style: FilledButton.styleFrom(
         minimumSize: Size(0, m.button),
         iconSize: m.buttonIcon - 2,
-        textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-          fontSize: m.buttonText - 1,
-          fontWeight: FontWeight.w600,
-        ),
+        textStyle: Theme.of(context).textTheme.labelLarge
+            ?.copyWith(fontSize: m.buttonText - 1, fontWeight: FontWeight.w600),
       ),
       icon: const Icon(Icons.download_rounded),
       label: Text(tr('下载选集')),
@@ -1680,9 +1675,8 @@ class _DetailPageState extends State<DetailPage> {
                 side: BorderSide(
                   color: Theme.of(context).colorScheme.outlineVariant,
                 ),
-                textStyle: Theme.of(
-                  context,
-                ).textTheme.labelLarge?.copyWith(fontSize: m.chipText),
+                textStyle: Theme.of(context).textTheme.labelLarge
+                    ?.copyWith(fontSize: m.chipText),
               ),
               icon: const Icon(Icons.apps_rounded, size: 16),
               label: Text(tr('全部')),
@@ -2011,9 +2005,8 @@ class _GroupChip extends StatelessWidget {
                 minimumSize: size,
                 foregroundColor: colors.onSurfaceVariant,
                 side: BorderSide(color: colors.outlineVariant),
-                textStyle: Theme.of(
-                  context,
-                ).textTheme.labelLarge?.copyWith(fontSize: m.chipText),
+                textStyle: Theme.of(context).textTheme.labelLarge
+                    ?.copyWith(fontSize: m.chipText),
               ),
               child: Text(label),
             ),

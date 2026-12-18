@@ -166,77 +166,74 @@ void main() {
       expect(result.merged.history.map((e) => e.drama.id).toList(), [c.id]);
     });
 
-    test(
-      'prevents unfollowed legacy favorites from resurrecting and allows re-follow',
-      () {
-        final a = drama('a', title: '旧追剧');
-        final b = drama('b', title: '保留追剧');
-        final c = drama('c', title: '重追剧');
+    test('prevents unfollowed legacy favorites from resurrecting and allows re-follow', () {
+      final a = drama('a', title: '旧追剧');
+      final b = drama('b', title: '保留追剧');
+      final c = drama('c', title: '重追剧');
 
-        final localLegacy = SyncSnapshot(
-          history: const [],
-          favorites: [a, b, c],
-          followStates: {
-            a.id: FollowState.initial(a),
-            b.id: FollowState.initial(b),
-            c.id: FollowState.initial(c),
+      final localLegacy = SyncSnapshot(
+        history: const [],
+        favorites: [a, b, c],
+        followStates: {
+          a.id: FollowState.initial(a),
+          b.id: FollowState.initial(b),
+          c.id: FollowState.initial(c),
+        },
+      );
+      final remoteAfterEdits = SyncSnapshot(
+        history: const [],
+        favorites: [b, c],
+        followStates: {
+          b.id: FollowState.initial(b),
+          c.id: FollowState.initial(c),
+        },
+        meta: SyncMeta(
+          favoriteUpdatedAt: {
+            b.id: t1.millisecondsSinceEpoch,
+            c.id: t3.millisecondsSinceEpoch,
           },
-        );
-        final remoteAfterEdits = SyncSnapshot(
-          history: const [],
-          favorites: [b, c],
-          followStates: {
-            b.id: FollowState.initial(b),
-            c.id: FollowState.initial(c),
-          },
-          meta: SyncMeta(
-            favoriteUpdatedAt: {
-              b.id: t1.millisecondsSinceEpoch,
-              c.id: t3.millisecondsSinceEpoch,
-            },
-            favoriteDeletedAt: {a.id: t2.millisecondsSinceEpoch},
-          ),
-        );
+          favoriteDeletedAt: {a.id: t2.millisecondsSinceEpoch},
+        ),
+      );
 
-        final merged = mergeSyncSnapshots(
-          localLegacy,
-          remoteAfterEdits,
-          now: now,
-        );
-        expect(merged.merged.favorites.map((d) => d.id).toList(), [b.id, c.id]);
-        expect(
-          merged.merged.meta.favoriteDeletedAt[a.id],
-          t2.millisecondsSinceEpoch,
-        );
+      final merged = mergeSyncSnapshots(
+        localLegacy,
+        remoteAfterEdits,
+        now: now,
+      );
+      expect(merged.merged.favorites.map((d) => d.id).toList(), [b.id, c.id]);
+      expect(
+        merged.merged.meta.favoriteDeletedAt[a.id],
+        t2.millisecondsSinceEpoch,
+      );
 
-        final reFollowed = SyncSnapshot(
-          history: const [],
-          favorites: [b, c, a],
-          followStates: {
-            ...merged.merged.followStates,
-            a.id: FollowState.initial(a),
+      final reFollowed = SyncSnapshot(
+        history: const [],
+        favorites: [b, c, a],
+        followStates: {
+          ...merged.merged.followStates,
+          a.id: FollowState.initial(a),
+        },
+        meta: merged.merged.meta.copyWith(
+          favoriteUpdatedAt: {
+            ...merged.merged.meta.favoriteUpdatedAt,
+            a.id: t3.millisecondsSinceEpoch,
           },
-          meta: merged.merged.meta.copyWith(
-            favoriteUpdatedAt: {
-              ...merged.merged.meta.favoriteUpdatedAt,
-              a.id: t3.millisecondsSinceEpoch,
-            },
-            favoriteDeletedAt: const {},
-          ),
-        );
-        final afterReFollow = mergeSyncSnapshots(
-          reFollowed,
-          merged.merged,
-          now: now,
-        );
-        expect(afterReFollow.merged.favorites.map((d) => d.id).toList(), [
-          b.id,
-          a.id,
-          c.id,
-        ]);
-        expect(afterReFollow.merged.meta.favoriteDeletedAt, isEmpty);
-      },
-    );
+          favoriteDeletedAt: const {},
+        ),
+      );
+      final afterReFollow = mergeSyncSnapshots(
+        reFollowed,
+        merged.merged,
+        now: now,
+      );
+      expect(afterReFollow.merged.favorites.map((d) => d.id).toList(), [
+        b.id,
+        a.id,
+        c.id,
+      ]);
+      expect(afterReFollow.merged.meta.favoriteDeletedAt, isEmpty);
+    });
 
     test(
       'merges FollowState read progress and season notices monotonically',

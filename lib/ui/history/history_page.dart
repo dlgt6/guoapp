@@ -352,9 +352,7 @@ class _HistoryPageState extends State<HistoryPage> {
         alignment: AlignmentDirectional.centerStart,
         child: Text(
           key: ValueKey(selection == null),
-          selection == null
-              ? tr('观看记录')
-              : tr('已选择 {0} 部', [selection.length]),
+          selection == null ? tr('观看记录') : tr('已选择 {0} 部', [selection.length]),
         ),
       ),
       actions: [

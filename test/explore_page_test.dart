@@ -56,9 +56,8 @@ Widget _buildExploreApp({
   formFactor: formFactor,
   child: MaterialApp(
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(
-        context,
-      ).copyWith(disableAnimations: disableAnimations),
+      data: MediaQuery.of(context)
+          .copyWith(disableAnimations: disableAnimations),
       child: child!,
     ),
     home: ExplorePage(store: store),

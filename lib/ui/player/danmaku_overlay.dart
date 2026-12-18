@@ -1001,10 +1001,7 @@ class _RenderDanmakuCanvas extends RenderBox {
     }
     if (gradient != null) {
       // 用文字作为遮罩，把从左到右的渐变着到填充文字上。
-      canvas.saveLayer(
-        Rect.fromLTWH(0, 0, textWidth, textHeight),
-        Paint(),
-      );
+      canvas.saveLayer(Rect.fromLTWH(0, 0, textWidth, textHeight), Paint());
       _fillPainter.paint(canvas, Offset.zero);
       canvas.drawRect(
         Rect.fromLTWH(0, 0, textWidth, textHeight),

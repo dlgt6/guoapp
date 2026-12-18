@@ -118,9 +118,9 @@ void main() {
 
       await store.setSource('adult1');
       expect(store.source, 'adult1');
-      final rawSettings =
-          jsonDecode(files.contents['users/default/settings.json']!)
-              as Map<String, dynamic>;
+      final rawSettings = jsonDecode(
+        files.contents['users/default/settings.json']!,
+      ) as Map<String, dynamic>;
       expect(rawSettings['source'], 'normal2');
 
       final reopened = await openStore(const {}, null, files);
@@ -143,9 +143,9 @@ void main() {
 
       await store.setIncognitoBrowse('adult');
       expect(store.source, 'adult1');
-      final rawSettings =
-          jsonDecode(files.contents['users/default/settings.json']!)
-              as Map<String, dynamic>;
+      final rawSettings = jsonDecode(
+        files.contents['users/default/settings.json']!,
+      ) as Map<String, dynamic>;
       expect(rawSettings['source'], 'normal2');
 
       final reopened = await openStore(const {}, null, files);
@@ -172,9 +172,9 @@ void main() {
 
       expect(store.history, isEmpty);
       expect(store.recentSearches, isEmpty);
-      final rawSettings =
-          jsonDecode(files.contents['users/default/settings.json']!)
-              as Map<String, dynamic>;
+      final rawSettings = jsonDecode(
+        files.contents['users/default/settings.json']!,
+      ) as Map<String, dynamic>;
       expect(rawSettings['source'], 'normal2');
 
       final reopened = await openStore(const {}, null, files);

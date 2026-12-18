@@ -842,9 +842,10 @@ class LocalStore extends ChangeNotifier {
 
   List<String> get recentSearches {
     if (locked) return const [];
-    return _list(
-      _userSettings['recentSearches'],
-    ).whereType<String>().take(webDavMaxRecentSearches).toList();
+    return _list(_userSettings['recentSearches'])
+        .whereType<String>()
+        .take(webDavMaxRecentSearches)
+        .toList();
   }
 
   Map<String, Map<String, int>> _cleanDramaSkips(Object? raw) {
@@ -1598,8 +1599,7 @@ class LocalStore extends ChangeNotifier {
           if (!_sameDrama(merged, favorite)) {
             (favorites ??= Map.of(_favorites))[drama.id] = merged;
           }
-          final previousState =
-              states?[drama.id] ?? _followStates[drama.id]!;
+          final previousState = states?[drama.id] ?? _followStates[drama.id]!;
           final nextState = previousState.observe(merged);
           if (!_sameFollowState(nextState, previousState)) {
             (states ??= Map.of(_followStates))[drama.id] = nextState;
@@ -2052,9 +2052,8 @@ class LocalStore extends ChangeNotifier {
         else if (data['blurCoversOnLaunch'] case final bool launch)
           'blurCoversLaunch': launch ? 'all' : 'off',
         if (data['dock'] case final Map dock)
-          'dock': DockPreferences.fromJson(
-            Map<String, dynamic>.from(dock),
-          ).toJson(),
+          'dock': DockPreferences.fromJson(Map<String, dynamic>.from(dock))
+              .toJson(),
         if (data['header'] case final Map header)
           'header': HeaderPreferences.fromJson(
             Map<String, dynamic>.from(header),
@@ -2140,9 +2139,8 @@ class LocalStore extends ChangeNotifier {
         if (_configurationError == null) throw StateError(tr('请从设置中恢复备份'));
         final data = validateBackup(content);
         final originalAdmin = await _originalAdmin();
-        final backupAdmin = _readProfiles(
-          data['profiles'],
-        ).firstWhere((profile) => profile.admin);
+        final backupAdmin = _readProfiles(data['profiles'])
+            .firstWhere((profile) => profile.admin);
         final verifier = originalAdmin?.protected == true
             ? originalAdmin!
             : backupAdmin;

@@ -87,9 +87,8 @@ class AndroidExoPlayer extends PlatformPlayer implements SeamlessQueuePlayer {
     if (targetMs == _appliedIntervalMs) return;
     _appliedIntervalMs = targetMs;
     unawaited(
-      setProgressInterval(
-        Duration(milliseconds: targetMs),
-      ).catchError((Object _) {}),
+      setProgressInterval(Duration(milliseconds: targetMs))
+          .catchError((Object _) {}),
     );
   }
 

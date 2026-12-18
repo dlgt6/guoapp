@@ -28,15 +28,17 @@ int scaleSliderOffset(
 Future<SliderCaptchaTrack> solveSliderCaptcha(SliderCaptcha captcha) async {
   final background = await _decode(captcha.background);
   final template = await _decode(captcha.template);
-  final offset =
-      await compute<SliderCaptchaSolverInput, int>(findSliderOffset, (
-        background.pixels,
-        background.width,
-        background.height,
-        template.pixels,
-        template.width,
-        template.height,
-      ));
+  final offset = await compute<SliderCaptchaSolverInput, int>(
+    findSliderOffset,
+    (
+      background.pixels,
+      background.width,
+      background.height,
+      template.pixels,
+      template.width,
+      template.height,
+    ),
+  );
   final scaledOffset = scaleSliderOffset(
     offset,
     decodedWidth: background.width,

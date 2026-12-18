@@ -318,9 +318,8 @@ void main() {
       final root = store.files.root;
 
       Directory('${root.path}.new').createSync();
-      File(
-        path.join('${root.path}.new', 'users', 'default', 'history.json'),
-      ).createSync(recursive: true);
+      File(path.join('${root.path}.new', 'users', 'default', 'history.json'))
+          .createSync(recursive: true);
       expect((await restartStore(store)).favorites.single.id, first.id);
       expect(Directory('${root.path}.new').existsSync(), isFalse);
 
@@ -515,13 +514,11 @@ void main() {
 
     test('the backed up module list is offered once after a restore', () async {
       final store = await _open();
-      final backup =
-          jsonDecode(
-                await store.exportBackup(
-                  modules: const ['hongguo', '../x', 'hongguo', 'guipian'],
-                ),
-              )
-              as Map;
+      final backup = jsonDecode(
+        await store.exportBackup(
+          modules: const ['hongguo', '../x', 'hongguo', 'guipian'],
+        ),
+      ) as Map;
       expect(backup['modules'], ['hongguo', 'guipian']);
       expect(store.takeRestoredModules(), isEmpty);
 
@@ -846,40 +843,34 @@ void main() {
       },
     );
 
-    test(
-      'refreshDramas merges duplicate ids in one batch without losing earlier fields',
-      () async {
-        final store = await _open();
-        await store.toggleFavorite(first);
-        await store.saveWatch(watching(first));
+    test('refreshDramas merges duplicate ids in one batch without losing earlier fields', () async {
+      final store = await _open();
+      await store.toggleFavorite(first);
+      await store.saveWatch(watching(first));
 
-        await store.refreshDramas([
-          Drama(
-            id: first.id,
-            source: first.source,
-            title: first.title,
-            cover: 'https://example.com/new-cover.jpg',
-          ),
-          Drama(
-            id: first.id,
-            source: first.source,
-            title: first.title,
-            episodes: 99,
-          ),
-        ]);
+      await store.refreshDramas([
+        Drama(
+          id: first.id,
+          source: first.source,
+          title: first.title,
+          cover: 'https://example.com/new-cover.jpg',
+        ),
+        Drama(
+          id: first.id,
+          source: first.source,
+          title: first.title,
+          episodes: 99,
+        ),
+      ]);
 
-        expect(
-          store.favorites.single.cover,
-          'https://example.com/new-cover.jpg',
-        );
-        expect(store.favorites.single.episodes, 99);
-        expect(
-          store.watched(first.id)?.drama.cover,
-          'https://example.com/new-cover.jpg',
-        );
-        expect(store.watched(first.id)?.drama.episodes, 99);
-      },
-    );
+      expect(store.favorites.single.cover, 'https://example.com/new-cover.jpg');
+      expect(store.favorites.single.episodes, 99);
+      expect(
+        store.watched(first.id)?.drama.cover,
+        'https://example.com/new-cover.jpg',
+      );
+      expect(store.watched(first.id)?.drama.episodes, 99);
+    });
   });
 
   test('a recent search can be forgotten on its own', () async {

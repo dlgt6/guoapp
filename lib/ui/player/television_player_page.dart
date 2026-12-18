@@ -1522,7 +1522,8 @@ class _TelevisionPlayerPageState extends State<TelevisionPlayerPage>
                         ? accent
                         : Colors.white.withValues(alpha: .56);
                     return Semantics(
-                      label: '$title ${active ? formatSkipClock(seconds) : tr('关闭')}',
+                      label:
+                          '$title ${active ? formatSkipClock(seconds) : tr('关闭')}',
                       button: true,
                       excludeSemantics: true,
                       child: InkWell(

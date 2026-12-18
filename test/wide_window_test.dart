@@ -314,35 +314,32 @@ void main() {
       },
     );
 
-    test(
-      'rapid enter/leave are serialized and active survives the final native write',
-      () async {
-        final w = _Window();
-        final entered = Completer<void>(), restored = Completer<void>();
-        final enterGate = Completer<void>(), restoreGate = Completer<void>();
-        w.resizing = () {
-          if (!entered.isCompleted) {
-            entered.complete();
-            return enterGate.future;
-          }
-          restored.complete();
-          return restoreGate.future;
-        };
-        final enter = w.fit(16 / 9);
-        final leave = w.wide.restore();
-        await entered.future;
-        expect(w.wide.active, isTrue);
-        expect(w.writes, hasLength(1));
-        enterGate.complete();
-        await restored.future;
-        expect(w.wide.active, isTrue);
-        expect(w.writes.last, ('size', _outer));
-        restoreGate.complete();
-        await Future.wait([enter, leave]);
-        expect(w.wide.active, isFalse);
-        expect(w.outer, _outer);
-      },
-    );
+    test('rapid enter/leave are serialized and active survives the final native write', () async {
+      final w = _Window();
+      final entered = Completer<void>(), restored = Completer<void>();
+      final enterGate = Completer<void>(), restoreGate = Completer<void>();
+      w.resizing = () {
+        if (!entered.isCompleted) {
+          entered.complete();
+          return enterGate.future;
+        }
+        restored.complete();
+        return restoreGate.future;
+      };
+      final enter = w.fit(16 / 9);
+      final leave = w.wide.restore();
+      await entered.future;
+      expect(w.wide.active, isTrue);
+      expect(w.writes, hasLength(1));
+      enterGate.complete();
+      await restored.future;
+      expect(w.wide.active, isTrue);
+      expect(w.writes.last, ('size', _outer));
+      restoreGate.complete();
+      await Future.wait([enter, leave]);
+      expect(w.wide.active, isFalse);
+      expect(w.outer, _outer);
+    });
   });
 
   test(

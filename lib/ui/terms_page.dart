@@ -72,9 +72,8 @@ class _TermsPageState extends State<TermsPage> {
     } catch (failure) {
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(tr('保存失败：{0}', [failure]))));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(tr('保存失败：{0}', [failure]))));
     }
   }
 
