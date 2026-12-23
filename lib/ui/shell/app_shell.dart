@@ -127,6 +127,7 @@ class AppShellState extends State<AppShell>
   final _tabScrolls = [for (final _ in AppTab.values) ScrollController()];
   final _followEntry = FocusNode();
   final _mineEntry = FocusNode();
+  final _searchEntry = FocusNode();
   final _header = FocusNode();
   final _televisionTabs = GlobalKey();
   final _pagesKey = GlobalKey();
@@ -224,6 +225,7 @@ class AppShellState extends State<AppShell>
     }
     _followEntry.dispose();
     _mineEntry.dispose();
+    _searchEntry.dispose();
     _header.dispose();
     _bars.dispose();
     _exitWindow?.cancel();
@@ -376,6 +378,7 @@ class AppShellState extends State<AppShell>
       key: _searchPage,
       store: widget.store,
       source: SourceSite.byId(widget.store.source),
+      entryFocus: _searchEntry,
     ),
     AppTab.follow => FollowPage(
       store: widget.store,
@@ -515,9 +518,8 @@ class AppShellState extends State<AppShell>
                         final entry = switch (_tab) {
                           AppTab.follow => _followEntry,
                           AppTab.mine => _mineEntry,
-                          AppTab.explore ||
-                          AppTab.search ||
-                          AppTab.history => null,
+                          AppTab.search => _searchEntry,
+                          AppTab.explore || AppTab.history => null,
                         };
                         if (event is KeyUpEvent ||
                             event.logicalKey != LogicalKeyboardKey.arrowDown ||
