@@ -138,6 +138,7 @@ class AppShellState extends State<AppShell>
   late final _visitedTabs = <AppTab>{_tab};
   var _headerFocused = false;
   FocusNode? _lastFocus;
+  AppTab? _reclaimTab;
   Timer? _exitWindow;
   Timer? _startupTimer;
   DownloadOverview? _downloads;
@@ -259,6 +260,33 @@ class AppShellState extends State<AppShell>
     _visitedTabs.add(tab);
     setState(() => _tab = tab);
     if (tab == AppTab.follow) _followUpdater?.trigger();
+    _armTabFocusGuard(tab);
+  }
+
+  /// 电视端：切到新标签后对应页面会首次构建，页面里的 autofocus 会在构建后
+  /// 的回调中把光标抢进页面。这里延迟到下一帧再检查：若光标被页面抢走、
+  /// 且用户尚未通过方向键主动进入页面，则把光标拉回标签上。
+  void _armTabFocusGuard(AppTab tab) {
+    if (!AppScope.of(context).television) return;
+    _reclaimTab = tab;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _reclaimTab != tab) return;
+      // 确保下一帧存在，以便在页面 autofocus 的回调之后执行校正。
+      WidgetsBinding.instance.ensureVisualUpdate();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reclaimTabFocus(tab));
+    });
+  }
+
+  void _reclaimTabFocus(AppTab tab) {
+    _reclaimTab = null;
+    if (!mounted || _tab != tab) return;
+    final focused = FocusManager.instance.primaryFocus;
+    if (focused == null ||
+        focused == _tabFocus[tab.index] ||
+        focused.ancestors.contains(_header)) {
+      return;
+    }
+    _tabFocus[tab.index].requestFocus();
   }
 
   bool _scrolled(ScrollNotification notification) {
@@ -526,6 +554,8 @@ class AppShellState extends State<AppShell>
                             entry?.context == null) {
                           return KeyEventResult.ignored;
                         }
+                        // 用户主动按下方向键进入页面，取消焦点校正。
+                        _reclaimTab = null;
                         revealFocus(entry!);
                         return KeyEventResult.handled;
                       },
