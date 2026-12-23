@@ -28,10 +28,15 @@ class SearchPage extends StatefulWidget {
     required this.store,
     required this.source,
     this.query = '',
+    this.entryFocus,
   });
   final LocalStore store;
   final SourceSite source;
   final String query;
+
+  /// 电视端由外壳管理的焦点入口：光标切到搜索标签时停留在标签上，
+  /// 按下方向键后才通过该节点进入搜索页内容（键盘模式为键盘首键，否则为搜索框）。
+  final FocusNode? entryFocus;
 
   @override
   State<SearchPage> createState() => SearchPageState();
@@ -220,11 +225,13 @@ class SearchPageState extends State<SearchPage> {
     if (television && widget.store.televisionKeyboard) {
       return _televisionKeyboard(context);
     }
+    // 外壳托管入口焦点时不再 autofocus，避免切到搜索标签时光标被抢进页面。
+    final entryFocus = television ? widget.entryFocus : null;
     final field = SearchField(
       hint: tr('在 {0} 中搜索', [widget.source.name]),
       controller: _controller,
-      focusNode: _focus,
-      autofocus: widget.query.isEmpty,
+      focusNode: entryFocus ?? _focus,
+      autofocus: entryFocus == null && widget.query.isEmpty,
       onChanged: _changed,
       onSubmitted: _submit,
       letterKeyboard: widget.store.televisionKeyboard,
@@ -369,7 +376,11 @@ class SearchPageState extends State<SearchPage> {
                 for (final (column, key) in keys.split('').indexed)
                   Expanded(
                     child: _searchKey(
-                      autofocus: row == 0 && column == 0,
+                      focusNode: row == 0 && column == 0
+                          ? widget.entryFocus
+                          : null,
+                      autofocus:
+                          widget.entryFocus == null && row == 0 && column == 0,
                       onPressed: () => edit(_controller.text + key),
                       child: Text(
                         key,
@@ -423,6 +434,7 @@ class SearchPageState extends State<SearchPage> {
     required Widget child,
     bool autofocus = false,
     bool filled = false,
+    FocusNode? focusNode,
   }) {
     final style = FilledButton.styleFrom(
       padding: EdgeInsets.zero,
@@ -434,12 +446,14 @@ class SearchPageState extends State<SearchPage> {
       child: SizedBox.expand(
         child: filled
             ? FilledButton(
+                focusNode: focusNode,
                 autofocus: autofocus,
                 style: style,
                 onPressed: onPressed,
                 child: child,
               )
             : FilledButton.tonal(
+                focusNode: focusNode,
                 autofocus: autofocus,
                 style: style,
                 onPressed: onPressed,
