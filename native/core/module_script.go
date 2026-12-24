@@ -17,11 +17,19 @@ import (
 )
 
 const (
-	moduleInstanceLimit = 4
+	moduleInstanceLimit = 8
+	moduleParallelLimit = 4
 	moduleCallTimeout   = 60 * time.Second
 	moduleQuickTimeout  = 5 * time.Second
 	moduleRedirectLimit = 512
 )
+
+type moduleParallelKey struct{}
+
+type jsParallelTask struct {
+	Name string            `json:"name"`
+	Args []json.RawMessage `json:"args"`
+}
 
 var moduleInvoker = goja.MustCompile("module-invoker", `(function(exports) {
 	return function(name, encoded) {
@@ -384,6 +392,59 @@ func (p *jsProvider) newInstance() (*jsInstance, error) {
 	return instance, nil
 }
 
+func (p *jsProvider) warmup(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, moduleQuickTimeout)
+	defer cancel()
+	instance, err := p.acquire(ctx)
+	if err != nil {
+		return
+	}
+	p.idle <- instance
+}
+
+func (p *jsProvider) runParallelTask(ctx context.Context, task jsParallelTask) string {
+	encodedArgs := []byte("[]")
+	if task.Args != nil {
+		var marshalErr error
+		encodedArgs, marshalErr = json.Marshal(task.Args)
+		if marshalErr != nil {
+			return parallelErrorJSON(marshalErr)
+		}
+	}
+	worker, err := p.acquire(ctx)
+	if err != nil {
+		return parallelErrorJSON(err)
+	}
+	defer func() { p.idle <- worker }()
+	worker.ctx = ctx
+	interrupted := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		worker.vm.Interrupt(ctx.Err())
+		close(interrupted)
+	})
+	value, err := worker.invoke(goja.Undefined(), worker.vm.ToValue(task.Name), worker.vm.ToValue(string(encodedArgs)))
+	if !stop() {
+		<-interrupted
+		worker.vm.ClearInterrupt()
+	}
+	if err != nil {
+		return parallelErrorJSON(moduleError(ctx, err))
+	}
+	result := value.String()
+	if result == "" {
+		return "null"
+	}
+	return result
+}
+
+func parallelErrorJSON(err error) string {
+	encoded, marshalErr := json.Marshal(map[string]string{"error": err.Error()})
+	if marshalErr != nil {
+		return `{"error":"并发任务失败"}`
+	}
+	return string(encoded)
+}
+
 func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 	id := p.module.manifest.ID
 	host := instance.vm.NewObject()
@@ -494,6 +555,33 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 				panic(err)
 			}
 			return value
+		},
+		"parallel": func(value goja.Value) goja.Value {
+			var tasks []jsParallelTask
+			if err := instance.decode(value, &tasks); err != nil {
+				instance.fail(err, false)
+			}
+			if len(tasks) == 0 {
+				return instance.vm.ToValue([]string{})
+			}
+			if len(tasks) > moduleParallelLimit {
+				instance.fail(fmt.Errorf("并发任务数量超过上限 %d", moduleParallelLimit), false)
+			}
+			if instance.ctx.Value(moduleParallelKey{}) != nil {
+				instance.fail(errors.New("并发任务不可嵌套"), false)
+			}
+			taskCtx := context.WithValue(instance.ctx, moduleParallelKey{}, true)
+			results := make([]string, len(tasks))
+			var wait sync.WaitGroup
+			wait.Add(len(tasks))
+			for index, task := range tasks {
+				go func(index int, task jsParallelTask) {
+					defer wait.Done()
+					results[index] = p.runParallelTask(taskCtx, task)
+				}(index, task)
+			}
+			wait.Wait()
+			return instance.vm.ToValue(results)
 		},
 		"prepareWebMedia": func(media jsMedia, sourceName string) (jsMedia, error) {
 			prepared, err := p.host.PrepareWebMedia(instance.ctx, media.providerMedia(), sourceName)

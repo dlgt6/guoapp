@@ -19,17 +19,49 @@ func nativeCatalogKey(source, category string) string {
 	return source
 }
 
+const categoryCheckCacheLimit = 512
+
 func ValidNativeCategory(source, category string) bool {
+	source = canonicalProviderSource(source)
 	if category == "" {
 		return true
 	}
 	if len(category) > 128 || strings.ContainsAny(category, "|/\\\x00\r\n") {
 		return false
 	}
-	if descriptor, ok := registeredDescriptor(source); ok {
-		return descriptor.ValidCategory != nil && descriptor.ValidCategory(category)
+	descriptor, ok := registeredDescriptor(source)
+	if !ok || descriptor.ValidCategory == nil {
+		return false
 	}
-	return false
+	providerRegistry.RLock()
+	revision := providerRegistry.revisions[source]
+	checks := providerRegistry.categoryChecks[source]
+	if checks != nil && providerRegistry.categoryRevisions[source] == revision {
+		if valid, found := checks[category]; found {
+			providerRegistry.RUnlock()
+			return valid
+		}
+	}
+	providerRegistry.RUnlock()
+	providerRegistry.Lock()
+	revision = providerRegistry.revisions[source]
+	checks = providerRegistry.categoryChecks[source]
+	if checks == nil || providerRegistry.categoryRevisions[source] != revision {
+		checks = map[string]bool{}
+		providerRegistry.categoryChecks[source] = checks
+	}
+	providerRegistry.Unlock()
+	valid := descriptor.ValidCategory(category)
+	providerRegistry.Lock()
+	if providerRegistry.revisions[source] == revision {
+		if len(checks) >= categoryCheckCacheLimit {
+			clear(checks)
+		}
+		checks[category] = valid
+		providerRegistry.categoryRevisions[source] = revision
+	}
+	providerRegistry.Unlock()
+	return valid
 }
 
 func ValidNativeSearchCategory(source, category string) bool {

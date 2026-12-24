@@ -330,7 +330,30 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	}()
 	initGroup.Wait()
 	go engine.covers.scan()
+	go engine.warmupProviders()
 	return engine, nil
+}
+
+func (engine *nativeEngine) warmupProviders() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for _, descriptor := range registeredDescriptors() {
+		p, ok := engine.downloader.provider(descriptor.ID)
+		if !ok {
+			continue
+		}
+		js, ok := p.(*jsProvider)
+		if !ok {
+			continue
+		}
+		js.warmup(ctx)
+		if engine.downloader.isIncognito(descriptor.ID) {
+			continue
+		}
+		if device, ok := providerAs[DeviceProvider](p); ok {
+			_, _ = device.Devices(ctx, true)
+		}
+	}
 }
 
 func NativeRequest(raw string) (result string) {

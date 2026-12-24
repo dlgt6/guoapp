@@ -681,3 +681,98 @@ module.exports = {
 		t.Fatal("nativeCatalog unexpectedly accepted discover-only category during search")
 	}
 }
+
+func TestModuleParallelCallsExportedFunctions(t *testing.T) {
+	manifest := `{"id":"parallel","name":"并发","version":"1.0.0","runtime":"js","api":1,"adult":false,"capabilities":[]}`
+	code := `
+function worker(value) {
+  host.sleep(20);
+  return value * 2;
+}
+function zero() {
+  return 42;
+}
+function run() {
+  return host.parallel([
+    { name: "worker", args: [3] },
+    { name: "worker", args: [5] },
+    { name: "zero" }
+  ]);
+}
+function nested() {
+  return host.parallel([{ name: "nested", args: [] }]);
+}
+module.exports = { worker, zero, run, nested };
+`
+	module, err := parseModule([]byte(manifest), []byte(code))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := module.provider(&moduleTestHost{}).(*jsProvider)
+	var results []string
+	if err := p.call(context.Background(), "run", &results); err != nil {
+		t.Fatalf("parallel call = %v", err)
+	}
+	if len(results) != 3 || results[0] != "6" || results[1] != "10" || results[2] != "42" {
+		t.Fatalf("parallel results = %v", results)
+	}
+	var nestedResults []string
+	if err := p.call(context.Background(), "nested", &nestedResults); err != nil {
+		t.Fatalf("nested parallel call = %v", err)
+	}
+	if len(nestedResults) != 1 || !strings.Contains(nestedResults[0], "不可嵌套") {
+		t.Fatalf("nested parallel results = %v", nestedResults)
+	}
+}
+
+func TestValidNativeCategoryCachesValidation(t *testing.T) {
+	var calls atomic.Int32
+	id := "cachetest"
+	register := func() {
+		Register(SourceDescriptor{ID: id, Name: "缓存测试", ValidCategory: func(category string) bool {
+			calls.Add(1)
+			return category == "drama"
+		}}, func(Host) Provider { return nil })
+	}
+	register()
+	defer Unregister(id)
+	for range 4 {
+		if !ValidNativeCategory(id, "drama") {
+			t.Fatal("expected drama to be valid")
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("validCategory calls = %d, want 1", calls.Load())
+	}
+	if ValidNativeCategory(id, "novel") || calls.Load() != 2 {
+		t.Fatalf("unexpected novel validation calls = %d", calls.Load())
+	}
+	Unregister(id)
+	register()
+	for range 3 {
+		if !ValidNativeCategory(id, "drama") {
+			t.Fatal("expected drama to be valid after re-register")
+		}
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("validCategory calls after re-register = %d, want 3", calls.Load())
+	}
+}
+
+func TestJsProviderWarmup(t *testing.T) {
+	module, err := readModule(filepath.Join("..", "module_example", "jsexample"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := module.provider(&moduleTestHost{}).(*jsProvider)
+	p.warmup(context.Background())
+	select {
+	case instance := <-p.idle:
+		if instance == nil || instance.invoke == nil {
+			t.Fatal("warmup produced an invalid instance")
+		}
+		p.idle <- instance
+	default:
+		t.Fatal("warmup did not prepare an instance")
+	}
+}

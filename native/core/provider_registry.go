@@ -236,12 +236,15 @@ func providerAs[T any](p Provider) (T, bool) {
 
 var providerRegistry = struct {
 	sync.RWMutex
-	factories   map[string]ProviderFactory
-	descriptors map[string]SourceDescriptor
-	aliases     map[string]string
-	revisions   map[string]uint64
-	order       []string
-}{factories: map[string]ProviderFactory{}, descriptors: map[string]SourceDescriptor{}, aliases: map[string]string{}, revisions: map[string]uint64{}}
+	factories         map[string]ProviderFactory
+	descriptors       map[string]SourceDescriptor
+	aliases           map[string]string
+	revisions         map[string]uint64
+	categoryChecks    map[string]map[string]bool
+	categoryRevisions map[string]uint64
+	order             []string
+}{factories: map[string]ProviderFactory{}, descriptors: map[string]SourceDescriptor{}, aliases: map[string]string{},
+	revisions: map[string]uint64{}, categoryChecks: map[string]map[string]bool{}, categoryRevisions: map[string]uint64{}}
 
 func Unregister(source string) {
 	id := strings.ToLower(strings.TrimSpace(source))
@@ -252,6 +255,8 @@ func Unregister(source string) {
 	}
 	delete(providerRegistry.factories, id)
 	delete(providerRegistry.descriptors, id)
+	delete(providerRegistry.categoryChecks, id)
+	delete(providerRegistry.categoryRevisions, id)
 	maps.DeleteFunc(providerRegistry.aliases, func(_, target string) bool { return target == id })
 	providerRegistry.revisions[id]++
 }
@@ -280,6 +285,8 @@ func Replace(descriptor SourceDescriptor, factory ProviderFactory) {
 	defer providerRegistry.Unlock()
 	if _, existed := providerRegistry.factories[id]; existed {
 		maps.DeleteFunc(providerRegistry.aliases, func(_, target string) bool { return target == id })
+		delete(providerRegistry.categoryChecks, id)
+		delete(providerRegistry.categoryRevisions, id)
 		providerRegistry.revisions[id]++
 	}
 	registerProviderLocked(id, descriptor, factory)
