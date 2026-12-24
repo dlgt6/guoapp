@@ -28,6 +28,9 @@ const danmakuMaxDurationMs = 24 * 60 * minuteMs;
 const defaultMaxPages = 50;
 const deviceRotations = 3;
 const registerPauseMs = 10 * minuteMs;
+const registerPauseKey = "registerPause";
+const tagCategoriesTTL = 24 * 60 * minuteMs;
+const rankingRetryBaseMs = 150;
 const appRequestTimeoutMs = 20 * secondMs;
 const searchTimeoutMs = 40 * secondMs;
 const searchPageTimeoutMs = 12 * secondMs;
@@ -1412,6 +1415,57 @@ function registerDevice() {
   return { deviceId, installId };
 }
 
+function registerPauseText() {
+  let paused = null;
+  try {
+    paused = host.cacheGet(registerPauseKey);
+  } catch (error) {}
+  if (paused !== null) {
+    return String(paused);
+  }
+  let raw = "";
+  try {
+    raw = host.loadState(registerPauseKey);
+  } catch (error) {}
+  if (raw === "") {
+    return null;
+  }
+  let saved;
+  try {
+    saved = JSON.parse(raw);
+  } catch (error) {
+    return null;
+  }
+  if (!saved || typeof saved.until !== "number" || saved.until <= Date.now()) {
+    clearRegisterPause();
+    return null;
+  }
+  const text = String(saved.text || "");
+  try {
+    host.cacheSet(registerPauseKey, text, Math.max(1, saved.until - Date.now()));
+  } catch (error) {}
+  return text;
+}
+
+function setRegisterPause(text) {
+  const until = Date.now() + registerPauseMs;
+  try {
+    host.cacheSet(registerPauseKey, text, registerPauseMs);
+  } catch (error) {}
+  try {
+    host.saveState(registerPauseKey, JSON.stringify({ until, text }));
+  } catch (error) {}
+}
+
+function clearRegisterPause() {
+  try {
+    host.cacheSet(registerPauseKey, null, 0);
+  } catch (error) {}
+  try {
+    host.saveState(registerPauseKey, "");
+  } catch (error) {}
+}
+
 function ensureDevice(helper, rejected) {
   const settled = (state) => {
     const [current, , registered] = deviceOf(state, helper);
@@ -1425,7 +1479,7 @@ function ensureDevice(helper, rejected) {
     if (settled(state)) {
       return;
     }
-    const paused = host.cacheGet("registerPause");
+    const paused = registerPauseText();
     if (paused !== null) {
       throw new Error("红果设备注册暂不可用：" + paused);
     }
@@ -1434,7 +1488,7 @@ function ensureDevice(helper, rejected) {
       registered = registerDevice();
     } catch (error) {
       if (error.rejection) {
-        host.cacheSet("registerPause", message(error), registerPauseMs);
+        setRegisterPause(message(error));
       }
       throw error;
     }
@@ -1822,10 +1876,21 @@ function validCategory(category) {
 
 function categories(force) {
   const base = genres.map((genre) => ({ id: genre.key, name: genre.name })).concat(audioCategories.map((item) => ({ id: item.key, name: item.name })));
+  let cached = null;
+  try {
+    cached = cacheRead("tagCategories");
+  } catch (error) {}
+  if (!force && Array.isArray(cached) && cached.length > 0) {
+    return base.concat(cached);
+  }
   let tags;
   try {
     tags = fetchTagCategories();
+    cacheWrite("tagCategories", tags, tagCategoriesTTL);
   } catch (error) {
+    if (Array.isArray(cached) && cached.length > 0) {
+      return { items: base.concat(cached), incomplete: true };
+    }
     return { items: base, incomplete: true };
   }
   return base.concat(tags);
@@ -1891,6 +1956,60 @@ function catalogPayload(scene, genre, offset, sessionId, sort, filterIds) {
   };
 }
 
+function parallelResults(tasks) {
+  return host.parallel(tasks).map((text) => {
+    try {
+      const value = JSON.parse(text);
+      if (value && typeof value.error === "string" && value.error !== "") return { value: null, error: new Error(value.error) };
+      return { value, error: null };
+    } catch (error) {
+      return { value: null, error };
+    }
+  });
+}
+
+function catalogScan(genreKey, category, cursorInput) {
+  const genre = genres.find((item) => item.key === genreKey);
+  const cursor = Object.assign(emptyCursor(), cursorInput || {});
+  const age = Date.now() - parseTime(cursor.updatedAt);
+  if (!(age >= 0 && age <= 30 * minuteMs)) {
+    cursor.sessionId = "";
+  }
+  const payload = catalogPayload(genre.scene, genre.key, cursor.offset, cursor.sessionId, ["online_time"], "");
+  let items = [];
+  let nextCursor = null;
+  let pageError = null;
+  let newItems = 0;
+  const attempts = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let result = null;
+    let error = null;
+    try {
+      result = appRequest("POST", paths.landpage, null, payload);
+    } catch (thrown) {
+      error = thrown;
+    }
+    const retryable = error === null || cursor.sessionId !== "";
+    items = [];
+    if (error === null) {
+      const parsed = parseCatalogPage(result, cursor, genre.name);
+      items = parsed.items;
+      nextCursor = parsed.cursor;
+      error = parsed.error;
+    }
+    newItems = 0;
+    for (const drama of items) {
+      if (!host.isKnown(drama.id)) newItems++;
+    }
+    attempts.push({ items, error: error === null ? "" : message(error) });
+    pageError = error;
+    if (error === null) break;
+    if (attempt > 0 || !retryable || error.backoff) break;
+    payload.session_id = "";
+  }
+  return { items, nextCursor, newItems, error: pageError === null ? "" : message(pageError), attempts };
+}
+
 function appCatalog(category) {
   let selected = genres;
   if (category !== "") {
@@ -1923,44 +2042,39 @@ function appCatalog(category) {
   let dramas = [];
   const failures = [];
   for (let round = 0; round < roundLimit; round++) {
-    let active = false;
+    const jobs = [];
     selected.forEach((genre, index) => {
       const scan = scans[index];
       if (scan.done || (!scan.head && scan.pages >= pageLimit)) {
         return;
       }
-      active = true;
-      const cursor = Object.assign({}, scan.cursor);
-      const age = Date.now() - parseTime(cursor.updatedAt);
-      if (!(age >= 0 && age <= 30 * minuteMs)) {
-        cursor.sessionId = "";
+      jobs.push({ genre, scan });
+    });
+    if (jobs.length === 0) {
+      break;
+    }
+    let outcomes = null;
+    if (jobs.length > 1) {
+      try {
+        outcomes = parallelResults(jobs.map((job) => ({
+          name: "catalogScan",
+          args: [job.genre.key, category, job.scan.cursor],
+        })));
+      } catch (error) {
+        outcomes = null;
       }
-      const payload = catalogPayload(genre.scene, genre.key, cursor.offset, cursor.sessionId, ["online_time"], "");
-      let items = [];
-      let nextCursor = null;
-      let pageError = null;
-      let newItems = 0;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        let result = null;
-        let error = null;
-        try {
-          result = appRequest("POST", paths.landpage, null, payload);
-        } catch (thrown) {
-          error = thrown;
-        }
-        const retryable = error === null || cursor.sessionId !== "";
-        items = [];
-        if (error === null) {
-          const parsed = parseCatalogPage(result, cursor, genre.name);
-          items = parsed.items;
-          nextCursor = parsed.cursor;
-          error = parsed.error;
-        }
-        newItems = 0;
-        for (const drama of items) {
-          if (!host.isKnown(drama.id)) {
-            newItems++;
-          }
+    }
+    jobs.forEach((job, jobIndex) => {
+      const { genre, scan } = job;
+      const outcome = outcomes ? outcomes[jobIndex] : { value: catalogScan(genre.key, category, scan.cursor), error: null };
+      if (outcome.error !== null) {
+        failures.push(genre.name + ": " + message(outcome.error));
+        scan.done = true;
+        return;
+      }
+      const result = outcome.value;
+      for (const attempt of result.attempts) {
+        for (const drama of attempt.items) {
           if (seen.has(drama.id)) {
             const position = seen.get(drama.id);
             dramas[position] = mergeDramaMetadata(drama, dramas[position]);
@@ -1969,26 +2083,21 @@ function appCatalog(category) {
             dramas.push(drama);
           }
         }
-        pageError = error;
-        if (error === null) {
-          break;
+        if (attempt.error !== "") {
+          host.reportProgress(attempt.items);
         }
-        host.reportProgress(items);
-        if (attempt > 0 || !retryable || error.backoff) {
-          break;
-        }
-        payload.session_id = "";
       }
-      if (pageError !== null) {
-        failures.push(genre.name + ": " + message(pageError));
+      if (result.error !== "") {
+        failures.push(genre.name + ": " + result.error);
         scan.done = true;
         return;
       }
+      const nextCursor = result.nextCursor;
       scan.pages++;
       scan.cursor = nextCursor;
       scan.done = nextCursor.exhausted;
       let checkpoint = nextCursor;
-      if (scan.head && newItems === 0 && !nextCursor.exhausted) {
+      if (scan.head && result.newItems === 0 && !nextCursor.exhausted) {
         scan.done = true;
         if (scan.tail.exhausted || scan.tail.offset >= nextCursor.offset) {
           checkpoint = scan.tail;
@@ -2000,11 +2109,8 @@ function appCatalog(category) {
       updateState((saved) => {
         saved.feeds[feedKey(genre.key)] = checkpoint;
       });
-      host.reportProgress(items);
+      host.reportProgress(result.items);
     });
-    if (!active) {
-      break;
-    }
   }
   dramas = stableSort(dramas, (left, right) => displayTitle(left) < displayTitle(right));
   return { items: dramas, failures: failures.join("\n") };
@@ -3346,6 +3452,10 @@ function fetchCellPage(page, tabType, offset, helper) {
   return { cards: anyList(nested(data, "cell_view").cell_data), next, hasMore, session: mapString(data, "session_id") };
 }
 
+function cellPageWorker(page, tabType, offset, helper) {
+  return fetchCellPage(page, tabType, offset, helper);
+}
+
 function feedRecommendations(query, tabType, bottomTab) {
   const seen = new Set(query.seen.map((id) => id.replace(/^hongguo:/, "")));
   const page = { items: [], nextOffset: query.offset, sessionId: query.sessionId, cellId: query.cellId, showType: query.showType, hasMore: true };
@@ -3355,24 +3465,39 @@ function feedRecommendations(query, tabType, bottomTab) {
     if (page.cellId !== "") {
       const helperOffset = page.nextOffset + cellPageSize;
       const before = Object.assign({}, page);
-      const primary = fetchCellPage(before, tabType, before.nextOffset, false);
+      let primary = null;
+      let helperPage = null;
+      try {
+        const outcomes = parallelResults([
+          { name: "cellPageWorker", args: [before, tabType, before.nextOffset, false] },
+          { name: "cellPageWorker", args: [before, tabType, helperOffset, true] },
+        ]);
+        if (outcomes[0].error !== null) {
+          throw outcomes[0].error;
+        }
+        primary = outcomes[0].value;
+        if (outcomes[1].error === null) {
+          helperPage = outcomes[1].value;
+        }
+      } catch (error) {
+        primary = fetchCellPage(before, tabType, before.nextOffset, false);
+        if (primary.hasMore && primary.next === helperOffset) {
+          try {
+            helperPage = fetchCellPage(before, tabType, helperOffset, true);
+          } catch (ignored) {}
+        }
+      }
       cards = primary.cards;
       page.hasMore = primary.hasMore;
       page.sessionId = firstNonEmpty(primary.session, page.sessionId);
       if (primary.hasMore) {
         page.nextOffset = primary.next;
       }
-      if (primary.hasMore && primary.next === helperOffset) {
-        let helperPage = null;
-        try {
-          helperPage = fetchCellPage(before, tabType, helperOffset, true);
-        } catch (error) {}
-        if (helperPage !== null) {
-          cards = cards.concat(helperPage.cards);
-          page.hasMore = helperPage.hasMore;
-          if (helperPage.hasMore) {
-            page.nextOffset = helperPage.next;
-          }
+      if (primary.hasMore && primary.next === helperOffset && helperPage !== null) {
+        cards = cards.concat(helperPage.cards);
+        page.hasMore = helperPage.hasMore;
+        if (helperPage.hasMore) {
+          page.nextOffset = helperPage.next;
         }
       }
     } else {
@@ -3525,7 +3650,6 @@ function parseDanmaku(result, videoId, start, duration) {
 
 function devices(register) {
   if (register) {
-    host.cacheSet("registerPause", null, 0);
     for (const helper of [false, true]) {
       ensureDevice(helper, "");
     }
@@ -3982,7 +4106,7 @@ function rankingPage(boardId, page) {
   let lastError = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) {
-      const wait = attempt * attempt * 300;
+      const wait = attempt * attempt * rankingRetryBaseMs;
       if (remainingMs(deadline) <= wait) {
         throw lastError;
       }
@@ -4371,4 +4495,6 @@ module.exports = {
   extraMetadata,
   catalogState,
   restoreCatalogState,
+  catalogScan,
+  cellPageWorker,
 };
